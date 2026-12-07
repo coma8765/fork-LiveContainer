@@ -9,6 +9,9 @@
 
 
 @implementation LCAppInfo
+- (bool)backgroundTasksEnabled { return [_info[@"LCBackgroundTasksEnabled"] boolValue]; }
+- (void)setBackgroundTasksEnabled:(bool)enabled { _info[@"LCBackgroundTasksEnabled"] = @(enabled); [self save]; }
+
 
 - (instancetype)initWithBundlePath:(NSString*)bundlePath {
     self = [super init];

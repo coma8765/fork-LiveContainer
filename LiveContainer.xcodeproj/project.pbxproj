@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		405F8D68A47A7A46A998B60E /* LCBackgroundTaskHost.m in Sources */ = {isa = PBXBuildFile; fileRef = 291BDEFFB246888933DCED29 /* LCBackgroundTaskHost.m */; };
+		7C0E42243BC1CCAD13A28C58 /* LCGuestBackgroundTasks.m in Sources */ = {isa = PBXBuildFile; fileRef = 3AF3007C572CE43885B831CC /* LCGuestBackgroundTasks.m */; };
+		1CCA02E0674D7BDFE321511C /* LCBackgroundRegistry.m in Sources */ = {isa = PBXBuildFile; fileRef = D1ADA3C2B35A6D8EE8F7FDC5 /* LCBackgroundRegistry.m */; };
 		173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -134,6 +137,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		291BDEFFB246888933DCED29 /* LCBackgroundTaskHost.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCBackgroundTaskHost.m; path = BackgroundTasks/LCBackgroundTaskHost.m; sourceTree = "<group>"; };
+		2A2742A9BCEFD15DAB7D55E0 /* LCBackgroundTaskHost.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = LCBackgroundTaskHost.h; path = BackgroundTasks/LCBackgroundTaskHost.h; sourceTree = "<group>"; };
+		3AF3007C572CE43885B831CC /* LCGuestBackgroundTasks.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCGuestBackgroundTasks.m; path = BackgroundTasks/LCGuestBackgroundTasks.m; sourceTree = "<group>"; };
+		65FCB7A69E17CDB2FFCE7D5D /* LCGuestBackgroundTasks.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = LCGuestBackgroundTasks.h; path = BackgroundTasks/LCGuestBackgroundTasks.h; sourceTree = "<group>"; };
+		D1ADA3C2B35A6D8EE8F7FDC5 /* LCBackgroundRegistry.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCBackgroundRegistry.m; path = BackgroundTasks/LCBackgroundRegistry.m; sourceTree = "<group>"; };
+		E68F52FD008692367398DBD9 /* LCBackgroundRegistry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = LCBackgroundRegistry.h; path = BackgroundTasks/LCBackgroundRegistry.h; sourceTree = "<group>"; };
 		172978E8302EAF07004A3E78 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		172CA8542D9D721700CF6989 /* dyld_bypass_validation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = dyld_bypass_validation.m; sourceTree = "<group>"; };
 		172CA8552D9D721700CF6989 /* FoundationPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FoundationPrivate.h; sourceTree = "<group>"; };
@@ -369,6 +378,12 @@
 				E16D94DE2E1CC8200068EB63 /* LCMachOUtils.m */,
 				172CA8562D9D721700CF6989 /* LCSharedUtils.h */,
 				172CA8572D9D721700CF6989 /* LCSharedUtils.m */,
+				2A2742A9BCEFD15DAB7D55E0 /* LCBackgroundTaskHost.h */,
+				291BDEFFB246888933DCED29 /* LCBackgroundTaskHost.m */,
+				65FCB7A69E17CDB2FFCE7D5D /* LCGuestBackgroundTasks.h */,
+				3AF3007C572CE43885B831CC /* LCGuestBackgroundTasks.m */,
+				E68F52FD008692367398DBD9 /* LCBackgroundRegistry.h */,
+				D1ADA3C2B35A6D8EE8F7FDC5 /* LCBackgroundRegistry.m */,
 				172CA8582D9D721700CF6989 /* Localization.h */,
 				172CA8592D9D721700CF6989 /* Localization.m */,
 				172CA85A2D9D721700CF6989 /* LCBootstrap.m */,
@@ -919,6 +934,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				405F8D68A47A7A46A998B60E /* LCBackgroundTaskHost.m in Sources */,
+				7C0E42243BC1CCAD13A28C58 /* LCGuestBackgroundTasks.m in Sources */,
+				1CCA02E0674D7BDFE321511C /* LCBackgroundRegistry.m in Sources */,
 				E1292C072DCA434C0065E12D /* dyld_bypass_validation.m in Sources */,
 				E1292C092DCA43510065E12D /* Localization.m in Sources */,
 				E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */,
