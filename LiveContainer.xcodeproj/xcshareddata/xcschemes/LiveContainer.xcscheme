@@ -32,12 +32,12 @@
       <Testables>
          <TestableReference
             skipped = "NO"
-            parallelizable = "YES">
+            parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "E1292BDF2DCA3B670065E12D"
-               BuildableName = "LiveContainerSharedTests.xctest"
-               BlueprintName = "LiveContainerSharedTests"
+               BuildableName = "LCProtectionTests.xctest"
+               BlueprintName = "LCProtectionTests"
                ReferencedContainer = "container:LiveContainer.xcodeproj">
             </BuildableReference>
          </TestableReference>

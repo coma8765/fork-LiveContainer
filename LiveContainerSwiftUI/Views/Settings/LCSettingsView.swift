@@ -321,9 +321,10 @@ struct LCSettingsView: View {
                 
                 if sharedModel.developerMode {
                     Section {
-                        Toggle(isOn: $injectToLCItelf) {
+                        Toggle(isOn: LCProtectionVault.requiresScopedLaunches ? .constant(false) : $injectToLCItelf) {
                             Text("lc.settings.injectLCItself".loc)
                         }
+                        .disabled(LCProtectionVault.requiresScopedLaunches)
                         Toggle(isOn: $ignoreJITOnLaunch) {
                             Text("Ignore JIT on Launching App")
                         }
@@ -333,9 +334,10 @@ struct LCSettingsView: View {
                         Toggle(isOn: $waitForDebugger) {
                             Text("Wait For Debugger")
                         }
-                        Toggle(isOn: $sharePrivateDataWithLiveProcess) {
+                        Toggle(isOn: LCProtectionVault.requiresScopedLaunches ? .constant(false) : $sharePrivateDataWithLiveProcess) {
                             Text("Allow Private Data access from LiveProcess")
                         }
+                        .disabled(LCProtectionVault.requiresScopedLaunches)
                         Toggle(isOn: $disableLiveProcessWatchdog) {
                             Text("Disable LiveProcess watchdog termination")
                         }

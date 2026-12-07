@@ -6,6 +6,9 @@
 #import "LCAppInfo.h"
 #import "LCUtils.h"
 #import "../../LiveContainer/LCSharedUtils.h"
+#if TARGET_OS_SIMULATOR
+#import "../codesign/CodeSigner.h"
+#endif
 
 
 @implementation LCAppInfo
@@ -366,6 +369,25 @@
         [self save];
     }
 
+#if TARGET_OS_SIMULATOR
+    if (!self.is32bit && !self.dontSign) {
+        // The simulator's system loader checks the final, patched executable.
+        // Older installations may already have this patch revision without a simulator signature.
+        NSError *error = nil;
+        if (forceSign || ![info[@"LCSimulatorSigned"] boolValue]) {
+            if (![SecuritySigner signSimulatorBundle:[NSURL fileURLWithPath:appPath] error:&error]) {
+                [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
+                completetionHandler(NO, error.localizedDescription);
+                return;
+            }
+            info[@"LCSimulatorSigned"] = @YES;
+            [self save];
+        }
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
+        completetionHandler(YES, nil);
+        return;
+    }
+#endif
     if (!LCSharedUtils.certificatePassword || self.is32bit || self.dontSign) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
         completetionHandler(YES, nil);

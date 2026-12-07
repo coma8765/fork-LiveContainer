@@ -1,4 +1,5 @@
 #import "LCSharedUtils.h"
+#import "LCProtectionVault.h"
 #import "FoundationPrivate.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
@@ -11,7 +12,23 @@ extern NSBundle *lcMainBundle;
 NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
 NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 
+static BOOL hostGuestCodeLoaded;
+
+__attribute__((visibility("default"))) void LCMarkHostGuestCodeLoaded(void) {
+    hostGuestCodeLoaded = YES;
+}
+
+__attribute__((visibility("default"))) int LCAllowHostGuestPreload(void) {
+    if (LCProtectionVault.requiresScopedLaunchesForAuthorization) return 0;
+    hostGuestCodeLoaded = YES;
+    return 1;
+}
+
 @implementation LCSharedUtils
+
++ (BOOL)hasLoadedHostGuestCode {
+    return hostGuestCodeLoaded;
+}
 
 + (NSString*) teamIdentifier {
     static NSString* ans = nil;
@@ -124,6 +141,10 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 }
 
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
+    if (LCProtectionVault.requiresScopedLaunchesForAuthorization) {
+        [lcUserDefaults setObject:@"Protected containers require Multitask mode." forKey:@"error"];
+        return NO;
+    }
     void (^completionHandler)(BOOL) = ^(BOOL success) {
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);
         __asm__ __volatile__ (
@@ -243,7 +264,9 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 }
 
 + (NSString*)getContainerUsingLCSchemeWithFolderName:(NSString*)folderName {
+    if (!folderName.length) return nil;
     NSURL* infoPath = [self containerLockPath];
+    if (![NSFileManager.defaultManager fileExistsAtPath:infoPath.path]) return nil;
     NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfFile:infoPath.path];
     if (!info) {
         return nil;

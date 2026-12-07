@@ -1,6 +1,12 @@
 #import "FoundationPrivate.h"
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
+#import "LCProtectionVault.h"
+#import "LCProtectionPaths.h"
+#import "Tweaks/LCProtectedKeychain.h"
+#include <sys/stat.h>
+
+extern int LCAllowHostGuestPreload(void);
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -248,6 +254,52 @@ static void *getAppEntryPoint(void *handle) {
     return (void *)header + entryoff;
 }
 
+static NSString *privateTempPath;
+static size_t (*systemConfstr)(int, char *, size_t) = confstr;
+
+static NSString *privateTemporaryDirectory(void) {
+    return privateTempPath;
+}
+
+static size_t guestConfstr(int name, char *buffer, size_t size) {
+    if (name != _CS_DARWIN_USER_TEMP_DIR) return systemConfstr(name, buffer, size);
+    const char *path = privateTempPath.fileSystemRepresentation;
+    if (size && buffer) strlcpy(buffer, path, size);
+    return strlen(path) + 1;
+}
+
+@implementation NSFileManager (LCPrivateTemporaryDirectory)
+- (NSURL *)lc_privateTemporaryDirectory {
+    return [NSURL fileURLWithPath:privateTempPath isDirectory:YES];
+}
+@end
+
+static NSString *preparePrivateTmp(NSString *path) {
+    struct stat status;
+    const char *fsPath = path.fileSystemRepresentation;
+    if (lstat(fsPath, &status) == 0 && S_ISLNK(status.st_mode) && unlink(fsPath) != 0) {
+        return @"Unable to replace the legacy temporary directory link.";
+    }
+    if (mkdir(fsPath, 0700) != 0 && errno != EEXIST) return @"Unable to create the private temporary directory.";
+    if (lstat(fsPath, &status) != 0 || !S_ISDIR(status.st_mode)) return @"Invalid private temporary directory.";
+    if (setenv("TMPDIR", [[path stringByAppendingString:@"/"] fileSystemRepresentation], 1) != 0) return @"Unable to set the private temporary directory.";
+    privateTempPath = [path stringByAppendingString:@"/"];
+    litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSTemporaryDirectory, privateTemporaryDirectory, nil);
+    litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, confstr, guestConfstr, nil);
+    swizzle(NSFileManager.class, @selector(temporaryDirectory), @selector(lc_privateTemporaryDirectory));
+    return nil;
+}
+
+// Simulator-native images can use dlopen with its standard platform and
+// signature validation. Device guest launch uses the existing loader.
+static BOOL useSimulatorSystemLoader(BOOL scoped) {
+#if TARGET_OS_SIMULATOR
+    return scoped;
+#else
+    return NO;
+#endif
+}
+
 NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], char *envp[], char *apple[]) {
     lcMainBundle = NSBundle.mainBundle;
     lcUserDefaults = NSUserDefaults.standardUserDefaults;
@@ -274,6 +326,35 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     NSString *homePath = request[@"containerPath"];
     NSString *lcHomePath = request[@"lcHomePath"];
 
+    NSString *parentPath = request[@"parentContainerPath"];
+    BOOL marked = parentPath.length && [NSFileManager.defaultManager fileExistsAtPath:LCProtectedMarkerURL([NSURL fileURLWithPath:parentPath]).path];
+    NSDictionary *protection = request[@"lcProtection"];
+    // The helper has its own home. Its encrypted keychain always belongs to the parent's container.
+    if (protection || marked) {
+        NSString *uuid = parentPath.lastPathComponent;
+        if (![lcHomePath isKindOfClass:NSString.class] || !lcHomePath.isAbsolutePath || !uuid.length) return @"The protected extension request is missing its parent container.";
+        NSURL *root = LCProtectionRootURL(lcHomePath);
+        NSString *bundle = LCProtectedBundleURL(root, uuid).path;
+        NSString *data = LCProtectedHomeURL(root, uuid).path;
+        NSString *plugins = [bundle stringByAppendingPathComponent:@"PlugIns"];
+        NSString *children = [data stringByAppendingPathComponent:@"Extensions"];
+        if (!marked || ![protection isKindOfClass:NSDictionary.class] ||
+            ![protection[@"container"] isEqual:uuid] || ![protection[@"tokenVersion"] isEqual:@1] ||
+            ![protection[@"root"] isKindOfClass:NSData.class] || ![data isEqual:parentPath] ||
+            ![bundlePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent isEqual:plugins.stringByResolvingSymlinksInPath] ||
+            ![homePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent isEqual:children.stringByResolvingSymlinksInPath] ||
+            ![guestContainerInfo[@"keychainGroupId"] isKindOfClass:NSNumber.class] || accessedURLs.count != 4) {
+            return @"The protected extension request does not match its container.";
+        }
+        OSStatus status = LCProtectedKeychainStartWithRoot([NSURL fileURLWithPath:parentPath isDirectory:YES], uuid,
+            protection[@"root"], 1, [guestContainerInfo[@"keychainGroupId"] integerValue]);
+        if (status != errSecSuccess) return @"Unable to open the protected extension keychain.";
+        NSString *tmpError = preparePrivateTmp([homePath stringByAppendingPathComponent:@"tmp"]);
+        if (tmpError) return tmpError;
+        NSMutableDictionary *settings = guestContainerInfo.mutableCopy;
+        settings[@"isolateAppGroup"] = @YES;
+        guestContainerInfo = settings.copy;
+    }
     NSBundle *bundle = [NSBundle bundleWithPath:bundlePath];
 
     lcGuestAppId = bundle.bundleIdentifier;
@@ -290,10 +371,12 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     overwriteExecPath(executablePath);
     NUDGuestHooksInit();
     NSFMGuestExtensionHooksInit(request[@"parentContainerPath"]);
+    if (protection) SecItemGuestHooksInit();
     NSURLSCGuestHooksInit();
     GuestExtensionHooksInit();
 
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    BOOL useSystemLoader = useSimulatorSystemLoader(protection != nil || [request[@"lcScopedLaunch"] boolValue]);
+    if (!useSystemLoader && !LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
             return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
@@ -301,15 +384,17 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
     }
-    DyldHooksInit(false, true, 0);
+    if (!useSystemLoader) DyldHooksInit(false, true, 0);
     appMainImageIndex = _dyld_image_count();
     __block void *handle = NULL;
     void (^load)(void) = ^{
-        handle = dlopen_nolock(bundle.executablePath.fileSystemRepresentation, RTLD_LAZY | RTLD_GLOBAL | RTLD_FIRST);
+        const char *path = bundle.executablePath.fileSystemRepresentation;
+        handle = useSystemLoader ? dlopen(path, RTLD_LAZY | RTLD_GLOBAL | RTLD_FIRST)
+                                 : dlopen_nolock(path, RTLD_LAZY | RTLD_GLOBAL | RTLD_FIRST);
     };
     NSDictionary *patchInfo = [NSDictionary dictionaryWithContentsOfFile:[bundlePath stringByAppendingPathComponent:@"LCAppExtension.plist"]];
     if (@available(iOS 27.0, *)) {
-        if ([patchInfo[@"segCountMismatch"] boolValue]) bypass_linkedit_checks(load);
+        if (!useSystemLoader && [patchInfo[@"segCountMismatch"] boolValue]) bypass_linkedit_checks(load);
         else load();
     } else {
         load();
@@ -329,7 +414,65 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     return nil;
 }
 
-static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
+
+#if TARGET_OS_SIMULATOR
+static id<UIApplicationDelegate> hostedGuestDelegate;
+static NSString *hostedGuestError;
+
+// The simulator extension already owns a UIApplication. A UIKit guest supplies
+// its principal and delegate to UIApplicationMain. Bind that guest import to
+// the existing application lifecycle and leave the system run loop in control.
+static int startHostedGuestApplication(int argc, char **argv, NSString *principal, NSString *delegateName) {
+    UIApplication *app = UIApplication.sharedApplication;
+    if ((principal && ![app isKindOfClass:NSClassFromString(principal)]) || !delegateName.length) {
+        hostedGuestError = @"This simulator guest requires a different application lifecycle.";
+        return 1;
+    }
+    id<UIApplicationDelegate> delegate = [[NSClassFromString(delegateName) alloc] init];
+    if (!delegate || ![delegate conformsToProtocol:@protocol(UIApplicationDelegate)]) {
+        hostedGuestError = @"The simulator guest application delegate is unavailable.";
+        return 1;
+    }
+    hostedGuestDelegate = delegate;
+    app.delegate = delegate;
+    if (([delegate respondsToSelector:@selector(application:willFinishLaunchingWithOptions:)] &&
+         ![delegate application:app willFinishLaunchingWithOptions:nil]) ||
+        ([delegate respondsToSelector:@selector(application:didFinishLaunchingWithOptions:)] &&
+         ![delegate application:app didFinishLaunchingWithOptions:nil])) {
+        hostedGuestError = @"The simulator guest declined application startup.";
+        return 1;
+    }
+    if (app.applicationState == UIApplicationStateActive && [delegate respondsToSelector:@selector(applicationDidBecomeActive:)]) {
+        [delegate applicationDidBecomeActive:app];
+    }
+    return 0;
+}
+#endif
+
+static NSString *invokeAppMain(NSString *selectedApp, NSString *selectedContainer, NSDictionary *request,
+                               NSArray<NSURL *> *scopes, int argc, char *argv[]) {
+    NSMutableDictionary *protection = request[@"lcProtection"];
+    if (protection) {
+        if (![protection isKindOfClass:NSMutableDictionary.class] || !isLiveProcess || isSideStore ||
+            ![protection[@"app"] isEqual:selectedApp] || ![protection[@"container"] isEqual:selectedContainer] ||
+            ![[NSUUID alloc] initWithUUIDString:selectedContainer] || ![protection[@"tokenVersion"] isEqual:@1] ||
+            ![protection[@"token"] isKindOfClass:NSMutableData.class] || [protection[@"token"] length] != 32 || scopes.count != 2) {
+            return @"Invalid protected container launch request.";
+        }
+        NSString *hostHome = request[@"lcHomePath"];
+        if (![hostHome isKindOfClass:NSString.class] || !hostHome.isAbsolutePath) return @"Missing protected host home.";
+        NSURL *root = LCProtectionRootURL(hostHome).URLByResolvingSymlinksInPath;
+        NSArray<NSURL *> *expected = @[LCProtectedBundleURL(root, selectedContainer), LCProtectedHomeURL(root, selectedContainer)];
+        for (NSUInteger i = 0; i < expected.count; i++) {
+            NSString *path = expected[i].path;
+            struct stat status;
+            NSArray *objects = protection[@"objects"];
+            if (![scopes[i].URLByResolvingSymlinksInPath.path isEqual:path] ||
+                lstat(scopes[i].fileSystemRepresentation, &status) || !S_ISDIR(status.st_mode) ||
+                ![objects isKindOfClass:NSArray.class] || objects.count != scopes.count ||
+                ![objects[i] isEqual:@[@(status.st_dev), @(status.st_ino)]]) return @"Invalid protected directory grant.";
+        }
+    }
     NSString *appError = nil;
     if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
         sleep(100);
@@ -356,7 +499,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL *appGroupFolder = nil;
     
     NSString *bundlePath = 0;
-    if(!isSideStore) {
+    if (protection) {
+        bundlePath = scopes[0].path;
+    } else if(!isSideStore) {
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
     } else if (isLiveProcess) {
         bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
@@ -368,7 +513,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
 
     // not found locally, let's look for the app in shared folder
-    if(!guestAppInfo) {
+    if(!guestAppInfo && !protection) {
         NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
         appGroupFolder = [appGroupPath URLByAppendingPathComponent:@"LiveContainer"];
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selectedApp];
@@ -380,7 +525,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return @"App bundle not found! Unable to read LCAppInfo.plist.";
     }
     
-    if([guestAppInfo[@"doUseLCBundleId"] boolValue] ) {
+    if (!protection && [guestAppInfo[@"doUseLCBundleId"] boolValue]) {
         NSMutableDictionary* infoPlist = [NSMutableDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/Info.plist", bundlePath]];
         CFErrorRef error = NULL;
         void* taskSelf = SecTaskCreateFromSelf(NULL);
@@ -417,8 +562,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     if(isLiveProcess && !isSideStore) {
-        lcAppUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
-        [lcUserDefaults removeObjectForKey:@"hostUrlScheme"];
+        lcAppUrlScheme = request[@"hostUrlScheme"];
     }
     
     NSError *error;
@@ -430,11 +574,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     } else {
         tweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
     }
-    setenv("LC_GLOBAL_TWEAKS_FOLDER", tweakFolder.UTF8String, 1);
+    if (!protection) setenv("LC_GLOBAL_TWEAKS_FOLDER", tweakFolder.UTF8String, 1);
 
     // Update TweakLoader symlink
     NSString *tweakLoaderPath = [tweakFolder stringByAppendingPathComponent:@"TweakLoader.dylib"];
-    if (![fm fileExistsAtPath:tweakLoaderPath]) {
+    if (!protection && ![fm fileExistsAtPath:tweakLoaderPath]) {
         remove(tweakLoaderPath.UTF8String);
         NSString *bundlePath = NSBundle.mainBundle.bundlePath;
         if([bundlePath hasSuffix:@"PlugIns/LiveProcess.appex"]) {
@@ -445,9 +589,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         symlink(target.UTF8String, tweakLoaderPath.UTF8String);
     }
 
-    // If JIT is enabled, bypass library validation so we can load arbitrary binaries
+    BOOL useSystemLoader = useSimulatorSystemLoader(protection != nil || [request[@"lcScopedLaunch"] boolValue]);
     bool isJitEnabled = checkJITEnabled();
-    if (isJitEnabled) {
+    if (isJitEnabled && !useSystemLoader) {
         init_bypassDyldLibValidation();
     }
 
@@ -474,7 +618,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL* bookmarkURL = nil;
 
     // see if the container contains a bookmark. if so, resolve it and report error upon failure.
-    if(containers && [containers isKindOfClass:NSArray.class]) {
+    if(!protection && [containers isKindOfClass:NSArray.class]) {
         for(NSDictionary* container in containers){
             if(![container isKindOfClass:NSDictionary.class]) {
                 continue;
@@ -498,10 +642,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
-    if(isSideStore) {
+    if (protection) {
+        newHomePath = scopes[1].path;
+    } else if(isSideStore) {
         if(isLiveProcess) {
-            newHomePath = [lcUserDefaults stringForKey:@"specifiedSideStoreContainerPath"];;
-            [lcUserDefaults removeObjectForKey:@"specifiedSideStoreContainerPath"];
+            newHomePath = scopes.firstObject.path;
         } else {
             newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
         }
@@ -515,39 +660,41 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     
+    // UIKit delivers ordinary Open In documents to the platform process's
+    // original temporary directory, even when the guest uses a private tmp.
+    NSString *systemTmpPath = @(getenv("TMPDIR"));
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
-    remove(newTmpPath.UTF8String);
-    symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
+    BOOL hasMarker = newHomePath.length && [fm fileExistsAtPath:LCProtectedMarkerURL([NSURL fileURLWithPath:newHomePath]).path];
+    if ((protection != nil) != hasMarker) return @"This container requires an authorized protected launch.";
+    if (isLiveProcess && !isSharedBundle && !isSideStore) {
+        NSString *tmpError = preparePrivateTmp(newTmpPath);
+        if (tmpError) return tmpError;
+    } else {
+        remove(newTmpPath.UTF8String);
+        symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
+    }
     
-    if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
-        NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
+    NSString *inboxSymlinkPath = [systemTmpPath stringByAppendingPathComponent:[appBundle.bundleIdentifier stringByAppendingString:@"-Inbox"]];
+    if(!protection && [guestAppInfo[@"doSymlinkInbox"] boolValue]) {
         NSString* inboxPath = [newHomePath stringByAppendingPathComponent:@"Inbox"];
         
         if (![fm fileExistsAtPath:inboxPath]) {
             [fm createDirectoryAtPath:inboxPath withIntermediateDirectories:YES attributes:nil error:&error];
         }
-        if([fm fileExistsAtPath:inboxSymlinkPath]) {
-            NSString* fileType = [fm attributesOfItemAtPath:inboxSymlinkPath error:&error][NSFileType];
-            if(fileType == NSFileTypeDirectory) {
-                NSArray* contents = [fm contentsOfDirectoryAtPath:inboxSymlinkPath error:&error];
-                for(NSString* content in contents) {
-                    [fm moveItemAtPath:[inboxSymlinkPath stringByAppendingPathComponent:content] toPath:[inboxPath stringByAppendingPathComponent:content] error:&error];
-                }
-                [fm removeItemAtPath:inboxSymlinkPath error:&error];
+        NSString *fileType = [fm attributesOfItemAtPath:inboxSymlinkPath error:nil][NSFileType];
+        if ([fileType isEqual:NSFileTypeDirectory]) {
+            for (NSString *content in [fm contentsOfDirectoryAtPath:inboxSymlinkPath error:nil]) {
+                [fm moveItemAtPath:[inboxSymlinkPath stringByAppendingPathComponent:content] toPath:[inboxPath stringByAppendingPathComponent:content] error:nil];
             }
+            // Keep documents that couldn't be moved (e.g. duplicate names).
+            rmdir(inboxSymlinkPath.fileSystemRepresentation);
+        } else if ([fileType isEqual:NSFileTypeSymbolicLink] &&
+                   ![[fm destinationOfSymbolicLinkAtPath:inboxSymlinkPath error:nil] isEqual:inboxPath]) {
+            unlink(inboxSymlinkPath.fileSystemRepresentation);
         }
-        
-
         symlink(inboxPath.UTF8String, inboxSymlinkPath.UTF8String);
-    } else {
-        NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
-        NSDictionary* targetAttribute = [fm attributesOfItemAtPath:inboxSymlinkPath error:&error];
-        if(targetAttribute) {
-            if(targetAttribute[NSFileType] == NSFileTypeSymbolicLink) {
-                [fm removeItemAtPath:inboxSymlinkPath error:&error];
-            }
-        }
-
+    } else if (!protection && [[fm attributesOfItemAtPath:inboxSymlinkPath error:nil][NSFileType] isEqual:NSFileTypeSymbolicLink]) {
+        unlink(inboxSymlinkPath.fileSystemRepresentation);
     }
     
     setenv("CFFIXED_USER_HOME", newHomePath.UTF8String, 1);
@@ -564,6 +711,19 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     NSString* containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
+    if (protection) {
+        NSNumber *groupID = guestContainerInfo[@"keychainGroupId"];
+        if (![groupID isKindOfClass:NSNumber.class] || ![guestAppInfo[@"dontInjectTweakLoader"] boolValue] ||
+            [guestAppInfo[@"is32bit"] boolValue]) return @"The protected container or its app snapshot is incompatible.";
+        NSMutableData *token = protection[@"token"];
+        OSStatus status = LCProtectedKeychainStart(scopes[1], dataUUID, token, 1, groupID.integerValue);
+        [token resetBytesInRange:NSMakeRange(0, token.length)];
+        [protection removeObjectForKey:@"token"];
+        if (status != errSecSuccess) return [NSString stringWithFormat:@"Unable to open the protected keychain (%d).", (int)status];
+        NSMutableDictionary *settings = guestContainerInfo.mutableCopy;
+        settings[@"isolateAppGroup"] = @YES;
+        guestContainerInfo = settings.copy;
+    }
     
     [LCSharedUtils setContainerUsingByLC:lcAppUrlScheme folderName:dataUUID auditToken:0];
 
@@ -606,8 +766,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
-    BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
-    DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
+    if (!useSystemLoader) {
+        BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
+        DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
+    }
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
         NSString* idForVendorStr = guestContainerInfo[@"spoofedIdentifierForVendor"];
@@ -655,12 +817,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     appMainImageIndex = _dyld_image_count();
     __block void *appHandle = 0;
     void (^dlopenBlock)(void) = ^{
-        appHandle = dlopen_nolock(appExecPath, RTLD_LAZY|RTLD_GLOBAL|RTLD_FIRST);
+        appHandle = useSystemLoader ? dlopen(appExecPath, RTLD_LAZY|RTLD_GLOBAL|RTLD_FIRST)
+                                    : dlopen_nolock(appExecPath, RTLD_LAZY|RTLD_GLOBAL|RTLD_FIRST);
     };
     
     BOOL is27up = false;
     if(@available(iOS 27, *)) { is27up = true; }
-    if(is27up && [guestAppInfo[@"segCountMismatch"] boolValue]) {
+    if(!useSystemLoader && is27up && [guestAppInfo[@"segCountMismatch"] boolValue]) {
         bypass_linkedit_checks(dlopenBlock);
     } else {
         dlopenBlock();
@@ -680,7 +843,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return appError;
     }
     
-    if([guestAppInfo[@"dontInjectTweakLoader"] boolValue] && ![guestAppInfo[@"dontLoadTweakLoader"] boolValue]) {
+    if(!protection && [guestAppInfo[@"dontInjectTweakLoader"] boolValue] && ![guestAppInfo[@"dontLoadTweakLoader"] boolValue]) {
         tweakLoaderLoaded = true;
         if([guestAppInfo[@"hideLiveContainer"] boolValue]) {
             dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
@@ -723,6 +886,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return appError;
     }
 
+#if TARGET_OS_SIMULATOR
+    if (useSystemLoader) {
+        Dl_info image = {0};
+        if (!dladdr((const void *)appMain, &image) || !image.dli_fbase) return @"Unable to locate the simulator guest image.";
+        litehook_rebind_symbol(image.dli_fbase, UIApplicationMain, startHostedGuestApplication, nil);
+    }
+#endif
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);
     int ret;
@@ -733,6 +903,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         char *argv32[] = {(char*)appExecPath, (char*)*path, NULL};
         ret = appMain(sizeof(argv32)/sizeof(*argv32) - 1, argv32, environ);
     }
+#if TARGET_OS_SIMULATOR
+    if (useSystemLoader && (hostedGuestError || hostedGuestDelegate)) return hostedGuestError;
+#endif
     return [NSString stringWithFormat:@"App returned from its main function with code %d.", ret];
 }
 
@@ -746,7 +919,7 @@ static void exceptionHandler(NSException *exception) {
     }
 }
 
-int LiveContainerMain(int argc, char *argv[]) {
+static int runContainer(int argc, char *argv[], NSDictionary *request, NSArray<NSURL *> *scopes) {
     lcMainBundle = [NSBundle mainBundle];
     lcUserDefaults = NSUserDefaults.standardUserDefaults;
     
@@ -756,10 +929,11 @@ int LiveContainerMain(int argc, char *argv[]) {
     isLiveProcess = [lcAppUrlScheme isEqualToString:@"liveprocess"];
     setenv("LC_HOME_PATH", getenv("HOME"), 0);
 
-    NSString *selectedApp = [lcUserDefaults stringForKey:@"selected"];
-    NSString *selectedContainer = [lcUserDefaults stringForKey:@"selectedContainer"];
-    NSString *launchUrl = nil;
+    NSString *selectedApp = request ? request[@"selected"] : [lcUserDefaults stringForKey:@"selected"];
+    NSString *selectedContainer = request ? request[@"selectedContainer"] : [lcUserDefaults stringForKey:@"selectedContainer"];
+    NSString *launchUrl = request[@"launchAppUrlScheme"];
     do {
+        if (request) break;
         if(selectedApp) {
             launchUrl = [lcUserDefaults stringForKey:@"launchAppUrlScheme"];
             break;
@@ -792,7 +966,7 @@ int LiveContainerMain(int argc, char *argv[]) {
     // we put all files in app group after fixing 0xdead10cc. This call is here in case user upgraded lc with app's data in private Library/SharedDocuments
     [LCSharedUtils moveSharedAppFolderBack];
     
-    if(lastLaunchDataUUID) {
+    if(lastLaunchDataUUID && !request[@"lcProtection"]) {
         NSString* lastLaunchType = [lcUserDefaults objectForKey:@"lastLaunchType"];
         NSString* preferencesTo;
         if([lastLaunchType isEqualToString:@"Shared"]) {
@@ -824,7 +998,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
     }
 
-    if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
+    if((!request && [lcUserDefaults boolForKey:@"LCOpenSideStore"]) || [selectedApp isEqualToString:@"builtinSideStore"]) {
         if(sideStoreExist) {
             isSideStore = true;
         } else {
@@ -832,13 +1006,23 @@ int LiveContainerMain(int argc, char *argv[]) {
         }
     }
     
+    BOOL lockHost = !isLiveProcess && [LCProtectionVault requiresScopedLaunchesForAuthorization];
+    if (lockHost && (selectedApp || isSideStore)) {
+        [lcUserDefaults removeObjectForKey:@"selected"];
+        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [lcUserDefaults removeObjectForKey:@"LCOpenSideStore"];
+        [lcUserDefaults setObject:@"Protected containers require Multitask mode. Launch the app from the app list." forKey:@"error"];
+        selectedApp = nil;
+        selectedContainer = nil;
+        isSideStore = false;
+    }
     if(selectedApp && !isSideStore && !selectedContainer) {
         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
     }
     NSString* runningLC = [LCSharedUtils getContainerUsingLCSchemeWithFolderName:selectedContainer];
     // if another instance is running, we just switch to that one, these should be called after uiapplication initialized
     // however if the running lc is liveprocess and current lc is livecontainer1 we just continue
-    if(selectedApp && runningLC) {
+    if(selectedApp && runningLC && !request[@"lcProtection"]) {
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
         
@@ -889,9 +1073,10 @@ int LiveContainerMain(int argc, char *argv[]) {
             lcLaunchURL = launchUrl;
             [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
         }
-        NSString *appError = invokeAppMain(selectedApp, selectedContainer, argc, argv);
+        NSString *appError = invokeAppMain(selectedApp, selectedContainer, request, scopes, argc, argv);
         if (appError) {
             if(isLiveProcess) {
+                NSLog(@"[LiveProcess] Launch failed: %@", appError);
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
                     NSExtensionContext *context = [NSClassFromString(@"LiveProcessHandler") extensionContext];
                     [context cancelRequestWithError:[NSError errorWithDomain:@"LiveProcess" code:1 userInfo:@{NSLocalizedDescriptionKey: appError}]];
@@ -908,6 +1093,9 @@ int LiveContainerMain(int argc, char *argv[]) {
     }
     
     if(isLiveProcess) {
+#if TARGET_OS_SIMULATOR
+        if (hostedGuestDelegate) return 0;
+#endif
         NSLog(@"LiveProcess should not launch lcui!");
         return 0;
     }
@@ -938,7 +1126,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
     }
 
-    if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"]) {
+    if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"] && LCAllowHostGuestPreload()) {
         NSString *tweakFolder = nil;
         if (isSharedBundle) {
             NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
@@ -958,4 +1146,12 @@ int LiveContainerMain(int argc, char *argv[]) {
     int (*LiveContainerSwiftUIMain)(void) = dlsym(LiveContainerSwiftUIHandle, "main");
     return LiveContainerSwiftUIMain();
 
+}
+
+int LiveContainerMain(int argc, char *argv[]) {
+    return runContainer(argc, argv, nil, nil);
+}
+
+int LCRunLiveProcess(int argc, char *argv[], NSDictionary *request, NSArray<NSURL *> *scopes) {
+    return runContainer(argc, argv, request, scopes);
 }

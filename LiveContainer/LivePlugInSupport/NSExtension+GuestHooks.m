@@ -7,6 +7,7 @@
 #import "../utils.h"
 #import "../LCSharedUtils.h"
 #import "Tweaks.h"
+#import "../Tweaks/LCProtectedKeychain.h"
 
 static NSURL *guestExtensionsAppURL;
 static NSURL *guestExtensionsContainerURL;
@@ -39,20 +40,25 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
         appGroupPath = [@(getenv("LC_HOME_PATH")) stringByAppendingPathComponent:@"Documents/Data/AppGroup"];
     }
     if (!error) [fm createDirectoryAtPath:appGroupPath withIntermediateDirectories:YES attributes:nil error:&error];
+    NSMutableArray<NSURL *> *urls = [@[guestExtensionsAppURL, containerURL,
+        [NSURL fileURLWithPath:appGroupPath isDirectory:YES]] mutableCopy];
+    NSData *root = LCProtectedKeychainChildRoot();
+    if (root) [urls addObject:[guestExtensionsContainerURL URLByAppendingPathComponent:@"SystemData" isDirectory:YES]];
     if (!error) {
-        for (NSURL *url in @[guestExtensionsAppURL, containerURL, [NSURL fileURLWithPath:appGroupPath isDirectory:YES]]) {
-            NSData *bookmark = [url bookmarkDataWithOptions:(1 << 11) includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
+        for (NSURL *url in urls) {
+            BOOL readOnly = root && [url isEqual:guestExtensionsAppURL];
+            NSURLBookmarkCreationOptions options = (1 << 11) | (readOnly ? (1 << 12) : 0);
+            NSData *bookmark = [url bookmarkDataWithOptions:options includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
             if (!bookmark) break;
             [bookmarks addObject:bookmark];
         }
     }
-    if (error || bookmarks.count != 3) {
+    if (error || bookmarks.count != urls.count) {
         if (errorOut) *errorOut = error ?: LCGuestExtensionError(@"Unable to share the extension container");
         return nil;
     }
 
-
-    NSDictionary *envelope = @{
+    NSMutableDictionary *envelope = [@{
             @"bundlePath": guestBundle.bundlePath,
             @"appBundlePath": guestExtensionsAppURL.path,
             @"containerPath": containerURL.path,
@@ -62,7 +68,10 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
             @"appGroupPath": NSUserDefaults.lcAppGroupPath ?: @"",
             @"parentContainerPath": guestExtensionsContainerURL.path,
             @"lcHomePath": @(getenv("LC_HOME_PATH")),
-    };
+    } mutableCopy];
+    if (root) {
+        envelope[@"lcProtection"] = @{@"root": root, @"container": guestExtensionsContainerURL.lastPathComponent, @"tokenVersion": @1};
+    }
 
     return envelope;
 }
@@ -129,8 +138,14 @@ void hook_readyPlugIns(id self, SEL _cmd, NSArray<PKHostPlugIn*>* plugins, bool 
         return;
     }
 
+    NSError *configurationError = nil;
+    NSDictionary *configuration = prepareGuestPlugInConfig(guestBundle, &configurationError);
+    if (!configuration) {
+        ready(configurationError, nil, nil);
+        return;
+    }
     [LCLivePlugIn startServer];
-    LCLivePlugIn* lp = [[LCLivePlugIn alloc] initWithUUID:[plugin uuid] configuration:prepareGuestPlugInConfig(guestBundle, nil)];
+    LCLivePlugIn* lp = [[LCLivePlugIn alloc] initWithUUID:[plugin uuid] configuration:configuration];
     
     orig_readyPlugIns(self, _cmd, plugins, synchronously, environment, languages, persona, sandbox, ^(NSError *error, NSArray<NSNumber *> *pids,NSArray<NSUUID *> *uuids) {
         do {

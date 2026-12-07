@@ -165,9 +165,12 @@ struct LaunchAppIntent: AppIntent {
         // launch app
         var isSharedApp = false
         let appBundle = LCSharedUtils.findBundle(withBundleId: bundleId, isSharedAppOut: &isSharedApp)
-        guard let appBundle else {
-            // app bundle cannot be found, we pass the url as-is in case it can only be handled by lc1
-            try await openURL(launchOptions: ["url": launchURL])
+        let hasPrivateDocuments = lcSharedDefaults.data(forKey: "LCLaunchExtensionPrivateDocBookmark") != nil
+        guard let appBundle, isSharedApp || hasPrivateDocuments else {
+            // Private storage may only be visible to the host. Keep explicit
+            // secondary URLs and normalize the primary's livecontainer1 alias.
+            if preferredScheme == "livecontainer" { components.scheme = "livecontainer" }
+            try await openURL(launchOptions: ["url": components.url ?? launchURL])
             return .result()
         }
         
@@ -186,39 +189,22 @@ struct LaunchAppIntent: AppIntent {
         let isJITNeeded = appInfo["isJITNeeded"] as? Bool ?? false
         
         
-        var schemeToLaunch: String? = nil
         // if containerName is not specified, use LCDataUUID as default
         if containerName == nil {
             containerName = appInfo["LCDataUUID"] as? String
         }
         
-        var newLaunch = false
-        var allowClassicMode = false
-        // if the container is running in a lc, use its scheme, otherwise find free one
-        if var runningScheme = LCSharedUtils.getContainerUsingLCScheme(withFolderName: containerName) {
-            if(runningScheme.hasSuffix("liveprocess")) {
-                runningScheme = (runningScheme as NSString).deletingPathExtension
-            }
-            schemeToLaunch = runningScheme
-            allowClassicMode = true
-        } else {
-            newLaunch = true
-            if isSharedApp {
-                schemeToLaunch = firstFreeInstalledLC(preferredScheme: preferredScheme)
-                allowClassicMode = schemeToLaunch != nil
-            } else {
-                schemeToLaunch = "livecontainer"
-                allowClassicMode = !LCSharedUtils.isLCScheme(inUse: "livecontainer")
-            }
-        }
-
-        guard let schemeToLaunch else {
+        let route = LaunchAppRoute(isShared: isSharedApp, hasPrivateDocuments: hasPrivateDocuments,
+                                   runningScheme: LCSharedUtils.getContainerUsingLCScheme(withFolderName: containerName),
+                                   freeSharedScheme: firstFreeInstalledLC(preferredScheme: preferredScheme),
+                                   primaryInUse: LCSharedUtils.isLCScheme(inUse: "livecontainer"))
+        guard let schemeToLaunch = route.scheme else {
             // no free lc, we just open the lc1 and let the user to decide what to do
             try await openURL(launchOptions: ["url": launchURL])
             return .result()
         }
         
-        if newLaunch && !forceJIT && !isHiden && !isLocked && !isJITNeeded {
+        if route.directNewLaunch && !forceJIT && !isHiden && !isLocked && !isJITNeeded {
             lcSharedDefaults.set(schemeToLaunch, forKey: "LCLaunchExtensionScheme")
             lcSharedDefaults.set(bundleId, forKey: "LCLaunchExtensionBundleID")
             lcSharedDefaults.set(containerName, forKey: "LCLaunchExtensionContainerName")
@@ -232,7 +218,7 @@ struct LaunchAppIntent: AppIntent {
         }
 
         var launchOptions: [String: Any] = ["url": newURL]
-        if allowClassicMode {
+        if route.allowClassicMode {
             let cachedClassicMode = (appInfo["classicMode"] as? Bool ?? false)
                 ? ((appInfo["LCClassicModeCache"] as? [String: Any])?["defaultClassicMode"] as? NSNumber)?.uintValue ?? 0
                 : 0

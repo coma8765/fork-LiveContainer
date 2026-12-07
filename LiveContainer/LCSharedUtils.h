@@ -1,6 +1,7 @@
 @import Foundation;
 
 @interface LCSharedUtils : NSObject
++ (BOOL)hasLoadedHostGuestCode;
 + (NSString*) teamIdentifier;
 + (NSString *)appGroupID;
 + (NSURL*) appGroupPath;

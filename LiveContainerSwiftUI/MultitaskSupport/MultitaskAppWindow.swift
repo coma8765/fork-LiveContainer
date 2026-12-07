@@ -7,15 +7,23 @@
 import SwiftUI
 
 @available(iOS 16.1, *)
-struct MultitaskAppInfo {
-    var displayName: String
-    var dataUUID: String
-    var bundleId: String
+final class MultitaskAppInfo {
+    let displayName: String
+    let dataUUID: String
+    let bundleId: String
+    private var pidCallback: ((NSNumber?, Error?) -> Void)?
     
-    init(displayName: String, dataUUID: String, bundleId: String) {
+    init(displayName: String, dataUUID: String, bundleId: String, pidCallback: ((NSNumber?, Error?) -> Void)?) {
         self.displayName = displayName
         self.dataUUID = dataUUID
         self.bundleId = bundleId
+        self.pidCallback = pidCallback
+    }
+
+    func reportLaunch(pid: Int32, error: Error?) {
+        let callback = pidCallback
+        pidCallback = nil
+        callback?(error == nil ? NSNumber(value: pid) : nil, error)
     }
 }
 
@@ -24,11 +32,11 @@ struct MultitaskAppInfo {
     @Environment(\.openWindow) static var openWindow
     static var appDict: [String: MultitaskAppInfo] = [:]
     
-    @objc class func openAppWindow(displayName: String, dataUUID: String, bundleId: String, pidCallback: ((NSNumber, Error?) -> Void)?) {
+    @objc class func openAppWindow(displayName: String, dataUUID: String, bundleId: String, pidCallback: ((NSNumber?, Error?) -> Void)?) {
         DataManager.shared.model.enableMultipleWindow = true
-        DataManager.shared.model.pidCallback = pidCallback
-        appDict[dataUUID] = MultitaskAppInfo(displayName: displayName, dataUUID: dataUUID, bundleId: bundleId)
-        openWindow(id: "appView", value: dataUUID)
+        let id = UUID().uuidString
+        appDict[id] = MultitaskAppInfo(displayName: displayName, dataUUID: dataUUID, bundleId: bundleId, pidCallback: pidCallback)
+        openWindow(id: "appView", value: id)
     }
     
     @objc class func openExistingAppWindow(dataUUID: String) -> Bool {
@@ -49,6 +57,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let dataUUID: String
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
+    let onExit: () -> Void
     
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
@@ -63,8 +72,10 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
         }
         
         func appSceneVC(_ vc: AppSceneViewController!, didInitializeWithError error: (any Error)!) {
-            DispatchQueue.main.async {
-                (vc.view.window?.windowScene?.statusBarManager as? LCStatusBarManager)?.nativeWindowViewController = vc
+            if error == nil {
+                DispatchQueue.main.async {
+                    (vc.view.window?.windowScene?.statusBarManager as? LCStatusBarManager)?.nativeWindowViewController = vc
+                }
             }
             onAppInitialize(vc.pid, error)
         }
@@ -100,13 +111,13 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     }
     
     func makeCoordinator() -> Coordinator {
-        Coordinator(onAppInitialize: onAppInitialize, onExit: {
-            show = false
-        })
+        Coordinator(onAppInitialize: onAppInitialize, onExit: onExit)
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
-        return AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator)
+        // SwiftUI requires a controller even when authorization fails during
+        // initialization. The delegate switches the window to its error view.
+        AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator) ?? UIViewController()
     }
     
     func updateUIViewController(_ vc: UIViewController, context _: Context) {
@@ -116,10 +127,15 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
             }
         }
     }
+
+    static func dismantleUIViewController(_ vc: UIViewController, coordinator: Coordinator) {
+        (vc as? AppSceneViewController)?.terminate()
+    }
 }
 
 @available(iOS 16.1, *)
 struct MultitaskAppWindow: View {
+    let id: String
     @State var show = true
     @State var pid = 0
     @State var appInfo: MultitaskAppInfo? = nil
@@ -132,6 +148,7 @@ struct MultitaskAppWindow: View {
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     init(id: String) {
+        self.id = id
         guard let appInfo = MultitaskWindowManager.appDict[id] else {
             return
         }
@@ -147,13 +164,14 @@ struct MultitaskAppWindow: View {
                     DispatchQueue.main.async {
                         if error == nil {
                             self.pid = Int(pid)
+                            MultitaskDockManager.shared.addRunningApp(appInfo.displayName, appUUID: appInfo.dataUUID, view: nil)
                         } else {
                             self.errorMessage = error?.localizedDescription
+                            finishWindow()
                         }
-                        DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
-                        DataManager.shared.model.pidCallback = nil
+                        appInfo.reportLaunch(pid: pid, error: error)
                     }
-                })
+                }, onExit: finishWindow)
                 .background(.black)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -161,11 +179,13 @@ struct MultitaskAppWindow: View {
             .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
             .onReceive(pub) { out in
                 if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                    show = false
+                    appInfo.reportLaunch(pid: 0, error: NSError(domain: "LiveProcess", code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "The app window closed before the launch finished."]))
+                    finishWindow()
                 }
             }
             
-        } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
+        } else if errorMessage == nil, skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
             Color.clear
                 .ignoresSafeArea(.all, edges: .all)
                 .onAppear {
@@ -219,6 +239,13 @@ struct MultitaskAppWindow: View {
         }
     }
     
+    private func finishWindow() {
+        if let info = MultitaskWindowManager.appDict.removeValue(forKey: id), pid > 0 {
+            MultitaskDockManager.shared.removeRunningApp(info.dataUUID)
+        }
+        show = false
+    }
+
     private func requestSceneDestruction(isManual: Bool = false) {
         if isManual {
             didRequestManualClose = true

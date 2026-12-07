@@ -89,6 +89,12 @@ Nightly
 ### [Multiple LiveContainers](https://livecontainer.github.io/docs/guides/multiple-livecontainers)
 Using multiple LiveContainers allows you to run multiples different apps simultaneously, with *almost* seamless data transfer between the LiveContainers.
 
+### Protected containers
+
+In the primary LiveContainer, open a private app’s settings and choose **New protected container from IPA**. Select a trusted original IPA with the same bundle identifier and give the new container a name. The container starts empty. Its app snapshot and data live in the primary host’s private storage. Updating the ordinary app does not replace that snapshot.
+
+While a protected container exists, all guests launched by the primary use Multitask with scoped file access. Protected launches disable shared tweaks and encrypt supported keychain items with device-bound and per-container keys. The store supports local passwords, exportable keys, certificates and identities. Requests for iCloud synchronization, biometric access controls or Secure Enclave keys return an error. System frameworks that access the system keychain internally fall outside this coverage. Ordinary documents, preferences and WebKit data retain their usual file formats. Code running inside the protected guest has access to its own data. Removing the container or losing its keys makes its stored credentials unrecoverable.
+
 ### [Multitasking](https://livecontainer.github.io/docs/guides/multitask)
 You can now launch multiple apps simultaneously in in-app virtual windows. These windows can be resized, scaled, and even displayed using the native Picture-in-Picture (PiP) feature. On iPads, apps can run in native window mode, displaying each app in a separate system window. And if you wish, you can choose to run apps in multitasking mode by default in settings.
 

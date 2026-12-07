@@ -193,6 +193,26 @@ static void signFiles(NSArray<NSURL *> *files, NSData *data, NSString *password,
 
 @implementation SecuritySigner
 
+#if TARGET_OS_SIMULATOR
++ (BOOL)signSimulatorBundle:(NSURL *)bundleURL error:(NSError **)error {
+    NSArray<NSURL *> *files = nestedMachOFiles(bundleURL, error);
+    if (!files) return NO;
+    if (!files.count) {
+        if (error) *error = securityError(errSecCSNoMainExecutable, @"No simulator executable to sign");
+        return NO;
+    }
+    NSDictionary *parameters = @{(__bridge id)kSecCodeSignerIdentity: NSNull.null};
+    for (NSURL *file in files) {
+        NSError *signingError = signFile(file, parameters);
+        if (signingError) {
+            if (error) *error = signingError;
+            return NO;
+        }
+    }
+    return YES;
+}
+#endif
+
 + (NSProgress *)signWithAppURL:(NSURL *)appURL key:(NSData *)key pass:(NSString *)pass completionHandler:(void (^)(BOOL, NSError *))completionHandler {
     NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

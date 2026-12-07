@@ -240,15 +240,26 @@ class LCAppModel: ObservableObject, Hashable {
             uiDefaultDataFolder = newName
         }
         if let containerFolderName {
-            uiSelectedContainer = uiContainers.first { $0.folderName == containerFolderName } ?? uiSelectedContainer
+            guard let requested = uiContainers.first(where: { $0.folderName == containerFolderName }) else {
+                throw "This container does not belong to the selected app."
+            }
+            uiSelectedContainer = requested
         }
         let currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
         
         let classicMode = appInfo.defaultClassicMode
-        let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
+        let scoped = LCProtectionVault.requiresScopedLaunchesForAuthorization()
+        if scoped {
+            guard #available(iOS 16, *), classicMode == 0, !appInfo.is32bit else {
+                throw "This app requires Classic mode. Protected containers require Multitask."
+            }
+        }
+        let multitask = scoped || (classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false)
         
+        let isProtected = uiSelectedContainer?.isProtected == true
         if MultitaskManager.isMultitasking() || multitask,
-           let currentDataFolder {
+           let currentDataFolder,
+           !isProtected || MultitaskManager.isUsing(container: currentDataFolder) {
             if await bringExistingMultitaskWindowIfNeeded(dataUUID: currentDataFolder, urlScheme: urlStr) {
                 return
             }
@@ -261,7 +272,9 @@ class LCAppModel: ObservableObject, Hashable {
 //        }
         
         // if the selected container is in use (either other lc or multitask), open the host lc associated with it
-        if
+        // A protected container can only run in this host's LiveProcess.
+        // Shared usage records and a terminated window cannot resume it.
+        if !isProtected,
             let fn = uiSelectedContainer?.folderName,
             var runningLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: fn)
         {
@@ -332,7 +345,11 @@ class LCAppModel: ObservableObject, Hashable {
                 isAppRunning = false
             }}
         }
-        try await signApp(force: false)
+        if let container = uiSelectedContainer, container.isProtected {
+            try await LCProtectedContainers.prepareForLaunch(container, app: appInfo)
+        } else {
+            try await signApp(force: false)
+        }
         
         if let bundleIdOverride {
             UserDefaults.standard.set(bundleIdOverride, forKey: "selected")
@@ -373,6 +390,8 @@ class LCAppModel: ObservableObject, Hashable {
                         }
                     }
                 }
+            } else if scoped {
+                throw "This JIT launch requires Multitask support on iOS 17.4 or later."
             } else {
                 // Non-multitask JIT flow remains unchanged
                 if let scriptData = jitLaunchScriptJs, !scriptData.isEmpty {

@@ -260,6 +260,10 @@ struct LCTabView: View {
         if sharedModel.multiLCStatus == 2 {
             return
         }
+        if LCProtectionVault.requiresScopedLaunchesForAuthorization() {
+            LCUtils.appGroupUserDefault.removeObject(forKey: "LCLaunchExtensionPrivateDocBookmark")
+            return
+        }
         if LCUtils.appGroupUserDefault.object(forKey: "LCLaunchExtensionPrivateDocBookmark") != nil {
             return
         }

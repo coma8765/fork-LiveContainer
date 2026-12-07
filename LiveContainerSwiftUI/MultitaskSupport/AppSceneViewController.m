@@ -11,8 +11,13 @@
 #import "PiPManager.h"
 #import "Localization.h"
 #import "LCSharedUtils.h"
+#import "../../LiveContainer/LCProtectionVault.h"
+#import "../../LiveContainer/LCProtectionPaths.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 @interface AppSceneViewController()
 @property int resizeDebounceToken;
@@ -27,9 +32,172 @@
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
 @property(nonatomic) bool isAppTerminationCleanUpCalled;
+@property(nonatomic) BOOL tracksUnscopedRequest;
+@property(nonatomic) BOOL ownsContainerReservation;
+@property(nonatomic) BOOL terminationRequested;
 @end
 
 @implementation AppSceneViewController
+
+static NSUInteger unscopedRequests;
+
++ (BOOL)hasUnscopedGuestSessions {
+    @synchronized (AppSceneViewController.class) {
+        return unscopedRequests != 0;
+    }
+}
+
+- (void)releaseLaunchReservation {
+    @synchronized (AppSceneViewController.class) {
+        if (self.ownsContainerReservation) {
+            self.ownsContainerReservation = NO;
+            [MultitaskManager unregisterMultitaskContainerWithContainer:self.dataUUID];
+        }
+        if (self.tracksUnscopedRequest) {
+            self.tracksUnscopedRequest = NO;
+            unscopedRequests--;
+        }
+    }
+}
+
+static NSError *launchError(NSString *message) {
+    return [NSError errorWithDomain:@"LiveProcess" code:2 userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+static BOOL validPathComponent(NSString *name) {
+    return name.length && [name isEqual:name.lastPathComponent] && ![name isEqual:@"."] && ![name isEqual:@".."] && ![name containsString:@"/"];
+}
+
+static BOOL addBookmark(NSMutableArray *bookmarks, NSURL *url, BOOL readOnly, NSError **error) {
+    // A bookmark follows symlinks. Never issue a grant for a substituted directory.
+    NSURL *home = [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES];
+    NSString *prefix = [home.path stringByAppendingString:@"/"];
+    if (![url.path hasPrefix:prefix]) {
+        *error = launchError(@"The selected directory is outside the host container.");
+        return NO;
+    }
+    NSString *relative = [url.path substringFromIndex:prefix.length];
+    NSURL *expected = [home.URLByResolvingSymlinksInPath URLByAppendingPathComponent:relative];
+    if (![url.URLByResolvingSymlinksInPath.path isEqual:expected.path]) {
+        *error = launchError(@"The selected directory resolves to another location.");
+        return NO;
+    }
+    // Security-scoped and read-only bookmark creation flags are unavailable by name on iOS.
+#if TARGET_OS_SIMULATOR
+    // Simulator supports iOS implicit cross-process bookmarks; the macOS
+    // explicit-scope flags create bookmarks that another process cannot resolve.
+    NSURLBookmarkCreationOptions options = 0;
+#else
+    NSURLBookmarkCreationOptions options = (1 << 11) | (readOnly ? (1 << 12) : 0);
+#endif
+    NSData *data = [url bookmarkDataWithOptions:options includingResourceValuesForKeys:nil relativeToURL:nil error:error];
+    if (data) [bookmarks addObject:data];
+    return data != nil;
+}
+
+// Once a host uses restricted grants, private guests cannot initialize the
+// shared Tweaks directory themselves. Maintain its existing bundled loader link
+// from the host, without following a substituted directory.
+static BOOL preparePrivateTweakLoader(NSURL *tweaks, NSError **error) {
+    const char *directory = tweaks.fileSystemRepresentation;
+    if (mkdir(directory, 0755) && errno != EEXIST) {
+        *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+        return NO;
+    }
+    int fd = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+        return NO;
+    }
+    const char *name = "TweakLoader.dylib";
+    struct stat item;
+    // Preserve a working loader as ordinary private launches have always done.
+    if (fstatat(fd, name, &item, 0) == 0) {
+        close(fd);
+        return YES;
+    }
+    if (fstatat(fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(item.st_mode)) {
+        unlinkat(fd, name, 0);
+    }
+    NSURL *target = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"TweakLoader.dylib"];
+    int result = symlinkat(target.fileSystemRepresentation, fd, name);
+    int status = errno;
+    close(fd);
+    if (result == 0) return YES;
+    *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:status userInfo:nil];
+    return NO;
+}
+
++ (BOOL)prepareLaunchGrantsForApp:(NSString *)app container:(NSString *)uuid userInfo:(NSMutableDictionary *)info scoped:(BOOL *)usesScopedLaunch error:(NSError **)error {
+    BOOL scoped = [LCProtectionVault requiresScopedLaunchesForAuthorization];
+    *usesScopedLaunch = scoped;
+    if (scoped) info[@"lcScopedLaunch"] = @YES;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray *bookmarks = info[@"bookmarks"];
+    NSURL *doc = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    // Built-in SideStore has no managed data UUID. Even while every guest is
+    // forced into Multitask, it needs only its dedicated Documents/SideStore.
+    if ([app isEqual:@"builtinSideStore"] && uuid.length == 0) {
+        NSURL *home = [doc URLByAppendingPathComponent:@"SideStore" isDirectory:YES];
+        if (![fm createDirectoryAtURL:home withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+        return addBookmark(bookmarks, home, NO, error);
+    }
+    if (!validPathComponent(app) || !validPathComponent(uuid)) {
+        *error = launchError(@"Invalid app or container selection.");
+        return NO;
+    }
+    if ([LCProtectionVault isProtectedContainer:uuid]) {
+        NSURL *root = LCProtectionRootURL(NSHomeDirectory());
+        NSBundle *localExtension = [NSBundle bundleWithURL:[NSBundle.mainBundle.builtInPlugInsURL URLByAppendingPathComponent:@"LiveProcess.appex"]];
+        if (!localExtension || ![LCUtils.liveProcessBundleIdentifier isEqual:localExtension.bundleIdentifier]) {
+            *error = launchError(@"A protected app requires this LiveContainer’s LiveProcess extension.");
+            return NO;
+        }
+        NSURL *bindingURL = LCProtectedBindingURL(root, uuid);
+        NSDictionary *binding = [NSDictionary dictionaryWithContentsOfURL:bindingURL];
+        if (![binding[@"app"] isEqual:app]) {
+            *error = launchError(@"The protected container is unavailable for this app.");
+            return NO;
+        }
+        NSData *token = [LCProtectionVault launchTokenForContainer:uuid forApp:app error:error];
+        if (!token) return NO;
+        NSURL *bundle = LCProtectedBundleURL(root, uuid);
+        NSURL *home = LCProtectedHomeURL(root, uuid);
+        if (![fm fileExistsAtPath:LCProtectedMarkerURL(home).path] ||
+            ![fm fileExistsAtPath:[bundle URLByAppendingPathComponent:@"LCAppInfo.plist"].path]) {
+            *error = launchError(@"This protected container is incomplete.");
+            return NO;
+        }
+        NSMutableArray *objects = [NSMutableArray array];
+        for (NSURL *url in @[bundle, home]) {
+            struct stat status;
+            if (lstat(url.fileSystemRepresentation, &status) || !S_ISDIR(status.st_mode)) {
+                *error = launchError(@"The protected directory is unavailable.");
+                return NO;
+            }
+            [objects addObject:@[@(status.st_dev), @(status.st_ino)]];
+            if (!addBookmark(bookmarks, url, [url isEqual:bundle], error)) return NO;
+        }
+        info[@"lcProtection"] = @{@"container": uuid, @"app": app, @"tokenVersion": @1, @"token": token, @"objects": objects};
+        return YES;
+    }
+    if (!scoped && [NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+        return addBookmark(bookmarks, doc, NO, error);
+    }
+    bool shared = false;
+    NSBundle *bundle = [LCSharedUtils findBundleWithBundleId:app isSharedAppOut:&shared];
+    if (!bundle) {
+        *error = launchError(@"App bundle not found.");
+        return NO;
+    }
+    if (shared) return YES;
+    if (!addBookmark(bookmarks, bundle.bundleURL, scoped, error)) return NO;
+    NSURL *data = [doc URLByAppendingPathComponent:[@"Data/Application" stringByAppendingPathComponent:uuid] isDirectory:YES];
+    if ([fm fileExistsAtPath:data.path] && !addBookmark(bookmarks, data, NO, error)) return NO;
+    NSURL *tweaks = [doc URLByAppendingPathComponent:@"Tweaks" isDirectory:YES];
+    if (scoped && !preparePrivateTweakLoader(tweaks, error)) return NO;
+    return ![fm fileExistsAtPath:tweaks.path] || addBookmark(bookmarks, tweaks, scoped, error);
+}
 
 
 - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID delegate:(id<AppSceneViewControllerDelegate>)delegate {
@@ -49,8 +217,8 @@
     // init extension
     NSError* error = nil;
     _extension = [NSExtension extensionWithIdentifier:LCUtils.liveProcessBundleIdentifier error:&error];
-    if(error) {
-        [delegate appSceneVC:self didInitializeWithError:error];
+    if(!_extension || error) {
+        [delegate appSceneVC:self didInitializeWithError:error ?: launchError(@"The LiveProcess extension is unavailable.")];
         return nil;
     }
     _extension.preferredLanguages = @[];
@@ -59,8 +227,8 @@
     NSMutableArray* bookmarks = [NSMutableArray array];
     NSMutableDictionary *userInfo = @{
         @"hostUrlScheme": NSUserDefaults.lcAppUrlScheme,
-        @"selected": _bundleId,
-        @"selectedContainer": _dataUUID,
+        @"selected": _bundleId ?: @"",
+        @"selectedContainer": _dataUUID ?: @"",
         @"bookmarks": bookmarks,
         @"lcHomePath": NSHomeDirectory(),
     }.mutableCopy;
@@ -71,48 +239,52 @@
         [userInfo setValue:launchAppUrlScheme forKey:@"launchAppUrlScheme"];
     }
     
-    NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
-        NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
-        [bookmarks addObject:bookmarkData];
-    } else {
-        bool isSharedApp = false;
-        NSBundle* bundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
-        // when mutlitask with private app, we can restrict its sandbox to only its own container
-        if (!isSharedApp) {
-            NSURL *dataURL = [docURL URLByAppendingPathComponent:[NSString stringWithFormat:@"Data/Application/%@", dataUUID]];
-            NSURL *tweaksURL = [docURL URLByAppendingPathComponent:@"Tweaks"];
-            [bookmarks addObject:[bundle.bundleURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
-            NSData* containerBookmark = [dataURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
-            if(containerBookmark) {
-                [bookmarks addObject:containerBookmark];
-            }
-            [bookmarks addObject:[tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
+    BOOL scoped = NO;
+    if (![AppSceneViewController prepareLaunchGrantsForApp:bundleId container:dataUUID userInfo:userInfo scoped:&scoped error:&error]) {
+        [delegate appSceneVC:self didInitializeWithError:error ?: launchError(@"Unable to authorize the guest launch.")];
+        return nil;
+    }
+    if (![MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID]) {
+        [delegate appSceneVC:self didInitializeWithError:launchError(@"This container is already starting or running.")];
+        return nil;
+    }
+    self.ownsContainerReservation = YES;
+    item.userInfo = userInfo;
+    if (!scoped) {
+        @synchronized (AppSceneViewController.class) {
+            self.tracksUnscopedRequest = YES;
+            unscopedRequests++;
         }
     }
-    item.userInfo = userInfo;
-    
+
     __weak typeof(self) weakSelf = self;
     [_extension setRequestCancellationBlock:^(NSUUID *uuid, NSError *error) {
-        [weakSelf appTerminationCleanUp];
-        [weakSelf.delegate appSceneVC:weakSelf didInitializeWithError:error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf finishRequestWithError:error ?: launchError(@"The guest launch was cancelled.")];
+        });
     }];
     [_extension setRequestInterruptionBlock:^(NSUUID *uuid) {
-        [weakSelf appTerminationCleanUp];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf appTerminationCleanUp];
+        });
     }];
     [_extension beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *identifier) {
-        if(identifier) {
-            [MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.isAppTerminationCleanUpCalled) return;
+            int pid = identifier ? [self.extension pidForRequestIdentifier:identifier] : 0;
+            if (pid <= 0) {
+                [self finishRequestWithError:launchError(@"LiveProcess exited before it could start the app.")];
+                return;
+            }
             self.identifier = identifier;
-            self.pid = [self.extension pidForRequestIdentifier:self.identifier];
-            [delegate appSceneVC:self didInitializeWithError:nil];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self setUpAppPresenter];
-            });
-        } else {
-            NSError* error = [NSError errorWithDomain:@"LiveProcess" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Failed to start app. Child process has unexpectedly crashed"}];
-            [delegate appSceneVC:self didInitializeWithError:error];
-        }
+            self.pid = pid;
+            if (self.terminationRequested) {
+                [self terminate];
+                return;
+            }
+            [self.delegate appSceneVC:self didInitializeWithError:nil];
+            [self setUpAppPresenter];
+        });
     }];
     
     return self;
@@ -228,28 +400,28 @@
         [self openURLScheme:launchUrl];
     }
     
-    __weak typeof(self) weakSelf = self;
-    [self.extension setRequestInterruptionBlock:^(NSUUID *uuid) {
-        [weakSelf appTerminationCleanUp];
-    }];
     self.contentView.layer.anchorPoint = CGPointMake(0, 0);
     self.contentView.layer.position = CGPointMake(0, 0);
     
     [self.view.window.windowScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
 }
 
-- (void)terminate {
+- (BOOL)terminate {
+    if (!self.ownsContainerReservation) return NO;
+    self.terminationRequested = YES;
     if(self.isAppRunning) {
         [self.extension _kill:SIGTERM];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self.extension _kill:SIGKILL];
+            if (self.ownsContainerReservation && self.isAppRunning) [self.extension _kill:SIGKILL];
         });
     }
+    return YES;
 }
 
 - (void)_performActionsForUIScene:(UIScene *)scene withUpdatedFBSScene:(id)fbsScene settingsDiff:(FBSSceneSettingsDiff *)diff fromSettings:(UIApplicationSceneSettings *)settings transitionContext:(id)context lifecycleActionType:(uint32_t)actionType {
     if(!self.isAppRunning) {
         [self appTerminationCleanUp];
+        return;
     }
     if(!diff) return;
     
@@ -339,29 +511,34 @@
 }
 
 - (void)appTerminationCleanUp {
-    if(_isAppTerminationCleanUpCalled) {
-        return;
-    }
+    [self finishRequestWithError:nil];
+}
+
+// All extension completions arrive on the main queue so cleanup and PID
+// delivery cannot race. A failed launch must never trigger auto-relaunch.
+- (void)finishRequestWithError:(NSError *)error {
+    if (_isAppTerminationCleanUpCalled) return;
     _isAppTerminationCleanUpCalled = true;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if(self.sceneID) {
-            [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
+    [self releaseLaunchReservation];
+    if(self.sceneID) {
+        [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
+    }
+    if(self.usesHostingControllerAPI) {
+        if(@available(iOS 17.0, *)) {
+            [self.hostingController invalidate];
+            [self.hostingController.sceneViewController removeFromParentViewController];
+            self.hostingController = nil;
         }
-        if(self.usesHostingControllerAPI) {
-            if(@available(iOS 17.0, *)) {
-                [self.hostingController invalidate];
-                [self.hostingController.sceneViewController removeFromParentViewController];
-                self.hostingController = nil;
-            }
-        } else if(self.presenter){
-            [self.presenter deactivate];
-            [self.presenter invalidate];
-        }
-        self.presenter = nil;
-        
+    } else if(self.presenter){
+        [self.presenter deactivate];
+        [self.presenter invalidate];
+    }
+    self.presenter = nil;
+    if (error || self.pid <= 0 || (self.terminationRequested && !self.contentView)) {
+        [self.delegate appSceneVC:self didInitializeWithError:error ?: launchError(@"LiveProcess exited before it could start the app.")];
+    } else {
         [self.delegate appSceneVCAppDidExit:self];
-        [MultitaskManager unregisterMultitaskContainerWithContainer:self.dataUUID];
-    });
+    }
 }
 
 - (void)setBackgroundNotificationEnabled:(bool)enabled {

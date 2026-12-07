@@ -14445,6 +14445,72 @@
         }
       }
     },
+    "lc.container.protected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected container"
+          }
+        }
+      }
+    },
+    "lc.container.protectedClean" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This clears the shared system keychain. To clear a protected container’s encrypted keychain, open that container’s settings."
+          }
+        }
+      }
+    },
+    "lc.container.protectedNew" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New protected container from IPA"
+          }
+        }
+      }
+    },
+    "lc.container.protectedPreparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing protected container"
+          }
+        }
+      }
+    },
+    "lc.container.protectedRequirements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the original IPA to create a fresh container with an encrypted keychain. App files use private storage. While a protected container exists, all guests use Multitask and scoped access."
+          }
+        }
+      }
+    },
+    "lc.container.protectedUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protection requires the primary LiveContainer with the vault keychain entitlement."
+          }
+        }
+      }
+    },
     "lc.container.removeContainer" : {
       "extractionState" : "manual",
       "localizations" : {

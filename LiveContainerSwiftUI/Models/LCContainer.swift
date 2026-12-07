@@ -12,6 +12,8 @@ class LCContainer : ObservableObject, Hashable {
     @Published var name : String
     @Published var isShared : Bool
     
+    var isProtected = false
+
     @Published var storageBookMark: Data?
     @Published var resolvedContainerURL: URL?
     @Published var bookmarkResolved = false
@@ -29,6 +31,7 @@ class LCContainer : ObservableObject, Hashable {
     public var spoofedIdentifier: String?
     private var infoDict : [String:Any]?
     public var containerURL : URL {
+        if isProtected { return LCProtectedContainers.home(folderName) }
         if let resolvedContainerURL {
             return resolvedContainerURL
         }
@@ -132,6 +135,10 @@ class LCContainer : ObservableObject, Hashable {
     }
     
     func makeLCContainerInfoPlist(appIdentifier : String, keychainGroupId : Int) {
+        try? writeContainerInfo(appIdentifier: appIdentifier, keychainGroupId: keychainGroupId)
+    }
+
+    func writeContainerInfo(appIdentifier: String, keychainGroupId: Int) throws {
         infoDict = [
             "appIdentifier" : appIdentifier,
             "name" : name,
@@ -143,17 +150,11 @@ class LCContainer : ObservableObject, Hashable {
             infoDict!["spoofedIdentifierForVendor"] = spoofedIdentifier
         }
         
-        do {
-            let fm = FileManager.default
-            if(!fm.fileExists(atPath: infoDictUrl.deletingLastPathComponent().path)) {
-                try fm.createDirectory(at: infoDictUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
-            }
-            
-            let plistData = try PropertyListSerialization.data(fromPropertyList: infoDict as Any, format: .binary, options: 0)
-            try plistData.write(to: infoDictUrl)
-        } catch {
-            
-        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: containerURL, withIntermediateDirectories: true)
+        let plistData = try PropertyListSerialization.data(fromPropertyList: infoDict as Any, format: .binary, options: 0)
+        try plistData.write(to: infoDictUrl, options: .atomic)
+
     }
     
     func reloadInfoPlist() {
@@ -199,16 +200,19 @@ extension LCAppInfo {
                 upgrade = true
             }
             let dictArr = containerInfo as? [[String : Any]] ?? []
-            return dictArr.map{ dict in
+            let protected = isShared ? [] : LCProtectedContainers.containers(for: relativeBundlePath ?? "")
+            let protectedIDs = Set(protected.map(\.folderName))
+            let ordinary = dictArr.filter { !protectedIDs.contains($0["folderName"] as? String ?? "") }
+            return ordinary.map{ dict in
                 let ans = LCContainer(infoDict: dict, isShared: isShared)
                 if upgrade {
                     ans.makeLCContainerInfoPlist(appIdentifier: bundleIdentifier()!, keychainGroupId: 0)
                 }
                 return ans
-            }
+            } + protected
         }
         set {
-            containerInfo = newValue.map { container in
+            containerInfo = newValue.filter { !$0.isProtected }.map { container in
                 return container.toDict()
             }
         }
