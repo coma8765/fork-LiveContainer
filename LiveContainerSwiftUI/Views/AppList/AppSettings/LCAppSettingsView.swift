@@ -34,6 +34,7 @@ struct LCAppSettingsView: View {
     @StateObject private var addExternalNonLocalContainerWarningAlert = YesNoHelper()
     @State var choosingStorage = false
     
+    @State private var nightlyEnabled = false
     @State private var errorShow = false
     @State private var errorInfo = ""
     @State private var selectUnusedContainerSheetShow = false
@@ -47,6 +48,19 @@ struct LCAppSettingsView: View {
     
     var body: some View {
         Form {
+            Section {
+                Toggle("lc.background.allow".loc, isOn: $nightlyEnabled)
+                    .onChange(of: nightlyEnabled) { enabled in
+                        appInfo.backgroundTasksEnabled = enabled
+                        // Avoid coupling SwiftUI to a private Shared-framework header.
+                        if let host = NSClassFromString("LCBackgroundTaskHost") as? NSObject.Type {
+                            _ = host.perform(NSSelectorFromString("consentChanged"))
+                        }
+                    }
+            } footer: {
+                Text("lc.background.description".loc)
+            }
+            .onAppear { nightlyEnabled = appInfo.backgroundTasksEnabled }
             Section {
                 HStack {
                     Text("lc.appSettings.bundleId".loc)

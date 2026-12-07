@@ -1,6 +1,7 @@
 #import "FoundationPrivate.h"
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
+#import "BackgroundTasks/LCBackgroundTaskHost.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -755,6 +756,7 @@ int LiveContainerMain(int argc, char *argv[]) {
     lcAppGroupPath = [[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[NSClassFromString(@"LCSharedUtils") appGroupID]] path];
     isLiveProcess = [lcAppUrlScheme isEqualToString:@"liveprocess"];
     setenv("LC_HOME_PATH", getenv("HOME"), 0);
+    if (!isLiveProcess) [LCBackgroundTaskHost startWithHome:NSHomeDirectory() group:LCSharedUtils.appGroupPath team:LCSharedUtils.teamIdentifier];
 
     NSString *selectedApp = [lcUserDefaults stringForKey:@"selected"];
     NSString *selectedContainer = [lcUserDefaults stringForKey:@"selectedContainer"];

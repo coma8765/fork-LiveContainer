@@ -1,6 +1,91 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "lc.background.allow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow nightly background tasks"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить ночные фоновые задачи"
+          }
+        }
+      }
+    },
+    "lc.background.description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allows this guest’s declared HTTPS tasks once per night, after a one-minute warning with Cancel. iOS chooses when to run; delivery is not guaranteed."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешает HTTPS-задачи этого гостя раз в ночь после предупреждения за минуту с кнопкой отмены. Время запуска выбирает iOS; запуск не гарантирован."
+          }
+        }
+      }
+    },
+    "lc.background.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel tonight"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменить на эту ночь"
+          }
+        }
+      }
+    },
+    "lc.background.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nightly tasks in one minute"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ночные задачи через минуту"
+          }
+        }
+      }
+    },
+    "lc.background.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approved apps will request their nightly work. VPN may connect temporarily. Cancel to skip tonight."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложения с вашим разрешением запросят выполнение ночных задач. VPN может временно подключиться. Нажмите «Отменить», чтобы пропустить эту ночь."
+          }
+        }
+      }
+    },
     "lc.appBanner.addToHomeScreen" : {
       "extractionState" : "manual",
       "localizations" : {
