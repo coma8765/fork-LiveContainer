@@ -14,6 +14,7 @@
 #import "../LiveContainer/LivePlugInSupport/PrivateXPC.h"
 #import "../LiveContainer/LivePlugInSupport/LivePlugInServer.h"
 #import "../LiveContainer/LCSharedUtils.h"
+#import "../LiveContainer/LCSigningIdentity.h"
 
 @interface LiveProcessHandler : NSObject<NSExtensionRequestHandling>
 @end
@@ -42,8 +43,17 @@ int LiveProcessMain(int argc, char *argv[]) {
     // Let NSExtensionContext initialize, once it's done it will call CFRunLoopStop
     CFRunLoopRun();
     // Ensure app info is delivered
-    NSDictionary *appInfo = LiveProcessHandler.retrievedAppInfo;
+    NSMutableDictionary *appInfo = [LiveProcessHandler.retrievedAppInfo mutableCopy];
     NSCAssert(appInfo, @"Failed to retrieve app info");
+    // Consume and remove the private capability before any request logging.
+    NSError *identityError = nil;
+    LCSigningIdentity *identity = [LCSigningIdentity consumeLaunchRequest:appInfo error:&identityError];
+    if (identityError) {
+        [LiveProcessHandler.extensionContext cancelRequestWithError:identityError];
+        return 1;
+    }
+    if (identity) [LCSharedUtils setProcessSigningIdentity:identity];
+
     
     // Check if we received a request to execute a custom payload
     NSString *customPayloadDylib = appInfo[@"customPayloadDylib"];

@@ -11,6 +11,7 @@
 #import "PiPManager.h"
 #import "Localization.h"
 #import "LCSharedUtils.h"
+#import "../../LiveContainer/LCSigningIdentity.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
 
@@ -89,6 +90,21 @@
             }
             [bookmarks addObject:[tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
         }
+    }
+    // Personal Team installations can have no usable shared App Group.
+    // Give LiveProcess access to one protected identity file, not the parent's preferences.
+    NSData *certificate = LCUtils.certificateData;
+    NSString *password = LCSharedUtils.certificatePassword;
+    if (!LCSharedUtils.appGroupPath && certificate && password) {
+        LCSigningIdentity *identity = [LCSigningIdentity identityWithCertificateData:certificate password:password];
+        NSURL *library = [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *directory = [library URLByAppendingPathComponent:@"Application Support/LiveContainer/MultitaskJITLess" isDirectory:YES];
+        NSData *bookmark = [identity bookmarkInDirectory:directory error:&error];
+        if (!bookmark) {
+            [delegate appSceneVC:self didInitializeWithError:error ?: [NSError errorWithDomain:@"LiveContainer.SigningIdentity" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Unable to prepare the JITLess signing identity."}]];
+            return nil;
+        }
+        userInfo[LCSigningIdentityBookmarkKey] = bookmark;
     }
     item.userInfo = userInfo;
     

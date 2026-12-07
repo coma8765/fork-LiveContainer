@@ -24,6 +24,7 @@
 #pragma mark Certificate & password
 
 + (NSData *)certificateData {
+    if (LCSharedUtils.processCertificateData) return LCSharedUtils.processCertificateData;
     NSUserDefaults* nud = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
     if(!nud) {
         nud = NSUserDefaults.standardUserDefaults;

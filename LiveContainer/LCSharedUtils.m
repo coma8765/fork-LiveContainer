@@ -11,6 +11,10 @@ extern NSBundle *lcMainBundle;
 NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
 NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 
+#import "LCSigningIdentity.h"
+
+static LCSigningIdentity *processSigningIdentity;
+
 @implementation LCSharedUtils
 
 + (NSString*) teamIdentifier {
@@ -118,7 +122,12 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     return appGroupPath;
 }
 
++ (NSData *)processCertificateData { return processSigningIdentity.certificateData; }
+
++ (void)setProcessSigningIdentity:(LCSigningIdentity *)identity { processSigningIdentity = identity; }
+
 + (NSString *)certificatePassword {
+    if (processSigningIdentity) return processSigningIdentity.password;
     NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
     return [nud objectForKey:@"LCCertificatePassword"];
 }

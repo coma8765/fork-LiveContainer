@@ -1,10 +1,14 @@
 @import Foundation;
 
+@class LCSigningIdentity;
+
 @interface LCSharedUtils : NSObject
 + (NSString*) teamIdentifier;
 + (NSString *)appGroupID;
 + (NSURL*) appGroupPath;
 + (NSString *)certificatePassword;
++ (NSData *)processCertificateData;
++ (void)setProcessSigningIdentity:(LCSigningIdentity *)identity;
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
 + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
 + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;
