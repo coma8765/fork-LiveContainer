@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		810F86C55BD448098A800001 /* LCProtectionPolicy.m in Sources */ = {isa = PBXBuildFile; fileRef = 810F86C55BD448098A800004 /* LCProtectionPolicy.m */; };
+		810F86C55BD448098A800002 /* LCProtectionPolicy.m in Sources */ = {isa = PBXBuildFile; fileRef = 810F86C55BD448098A800004 /* LCProtectionPolicy.m */; };
+		710ABCDF5D1F4AC1B8550008 /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
+		710ABCDF5D1F4AC1B8550009 /* LiveContainerSwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; };
 		173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -24,6 +28,7 @@
 		E1292C052DCA3EF00065E12D /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
 		E1292C072DCA434C0065E12D /* dyld_bypass_validation.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA8542D9D721700CF6989 /* dyld_bypass_validation.m */; };
 		E1292C082DCA434F0065E12D /* LCSharedUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA8572D9D721700CF6989 /* LCSharedUtils.m */; };
+		02FC0917B8334042A3617CB1 /* LCProtectionVault.m in Sources */ = {isa = PBXBuildFile; fileRef = 02FC0917B8334042A3617CB3 /* LCProtectionVault.m */; };
 		E1292C092DCA43510065E12D /* Localization.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA8592D9D721700CF6989 /* Localization.m */; };
 		E1292C0A2DCA43540065E12D /* utils.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA85E2D9D721700CF6989 /* utils.m */; };
 		E1292C0B2DCA43560065E12D /* LCBootstrap.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA85A2D9D721700CF6989 /* LCBootstrap.m */; };
@@ -34,6 +39,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		710ABCDF5D1F4AC1B8550006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 17DCE9952C7067EC00731D42 /* Project object */; proxyType = 1; remoteGlobalIDString = 17DCE99C2C7067EC00731D42; remoteInfo = LiveContainer; };
 		173545AC2E2C7913001B3B4C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 17DCE9952C7067EC00731D42 /* Project object */;
@@ -134,11 +140,17 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		36BC195B62D04A2383185492 /* LCProtectionPaths.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCProtectionPaths.h; sourceTree = "<group>"; };
+		810F86C55BD448098A800003 /* LCProtectionPolicy.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCProtectionPolicy.h; sourceTree = "<group>"; };
+		810F86C55BD448098A800004 /* LCProtectionPolicy.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCProtectionPolicy.m; sourceTree = "<group>"; };
+		710ABCDF5D1F4AC1B8550001 /* LCProtectionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LCProtectionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		172978E8302EAF07004A3E78 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		172CA8542D9D721700CF6989 /* dyld_bypass_validation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = dyld_bypass_validation.m; sourceTree = "<group>"; };
 		172CA8552D9D721700CF6989 /* FoundationPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FoundationPrivate.h; sourceTree = "<group>"; };
 		172CA8562D9D721700CF6989 /* LCSharedUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCSharedUtils.h; sourceTree = "<group>"; };
+		02FC0917B8334042A3617CB2 /* LCProtectionVault.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCProtectionVault.h; sourceTree = "<group>"; };
 		172CA8572D9D721700CF6989 /* LCSharedUtils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCSharedUtils.m; sourceTree = "<group>"; };
+		02FC0917B8334042A3617CB3 /* LCProtectionVault.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCProtectionVault.m; sourceTree = "<group>"; };
 		172CA8582D9D721700CF6989 /* Localization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Localization.h; sourceTree = "<group>"; };
 		172CA8592D9D721700CF6989 /* Localization.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Localization.m; sourceTree = "<group>"; };
 		172CA85A2D9D721700CF6989 /* LCBootstrap.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCBootstrap.m; sourceTree = "<group>"; };
@@ -236,6 +248,11 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
+		810F86C55BD448098A800005 /* Launch route in tests */ = {
+			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
+			buildPhase = 710ABCDF5D1F4AC1B8550004 /* Sources */;
+			membershipExceptions = (LaunchAppRoute.swift,);
+		};
 		172CA8C32D9D76AD00CF6989 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
 			attributesByRelativePath = {
@@ -267,6 +284,7 @@
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		710ABCDF5D1F4AC1B8550002 /* LCProtectionTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LCProtectionTests; sourceTree = "<group>"; };
 		172CA8992D9D72C300CF6989 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (172CA8BD2D9D74B700CF6989 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 172CA8C32D9D76AD00CF6989 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Resources; sourceTree = "<group>"; };
 		173545A92E2C7913001B3B4C /* SideStoreSupport */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (173546D32E2C82AE001B3B4C /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 176614FC2E2C851800B1F478 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = SideStoreSupport; sourceTree = "<group>"; };
 		17413FB62D9C0BAE00F3F928 /* LiveContainerSwiftUI */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17E1B6FB30B08AA800FF1617 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveContainerSwiftUI; sourceTree = "<group>"; };
@@ -275,13 +293,14 @@
 		1768BBF030A9B61D0037D5C8 /* LivePlugInSupport */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = LivePlugInSupport; sourceTree = "<group>"; };
 		17780D3B2E1C02420077E636 /* litehook */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17780E512E1C039D0077E636 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = litehook; sourceTree = "<group>"; };
 		17B0F8452DE16FE4008110EA /* xcconfigs */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = xcconfigs; sourceTree = "<group>"; };
-		17CAE6182F230449008B1977 /* LaunchAppExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17CAE6252F230449008B1977 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LaunchAppExtension; sourceTree = "<group>"; };
+		17CAE6182F230449008B1977 /* LaunchAppExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17CAE6252F230449008B1977 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 810F86C55BD448098A800005 /* Launch route in tests */, ); explicitFileTypes = {}; explicitFolders = (); path = LaunchAppExtension; sourceTree = "<group>"; };
 		17E23DE02F443A9300C55733 /* ShareExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (17E23DED2F443A9300C55733 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = ShareExtension; sourceTree = "<group>"; };
 		E1292AE72DCA3A660065E12D /* LiveProcess */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E1292AF72DCA3A660065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveProcess; sourceTree = "<group>"; };
 		E1292C1A2DCA48F00065E12D /* Tweaks */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (E1292C202DCA48F00065E12D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Tweaks; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		710ABCDF5D1F4AC1B8550005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (710ABCDF5D1F4AC1B8550008 /* LiveContainerShared.framework in Frameworks */, 710ABCDF5D1F4AC1B8550009 /* LiveContainerSwiftUI.framework in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
 		173545A52E2C7913001B3B4C /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -368,7 +387,12 @@
 				172CA8552D9D721700CF6989 /* FoundationPrivate.h */,
 				E16D94DE2E1CC8200068EB63 /* LCMachOUtils.m */,
 				172CA8562D9D721700CF6989 /* LCSharedUtils.h */,
+				02FC0917B8334042A3617CB2 /* LCProtectionVault.h */,
+				36BC195B62D04A2383185492 /* LCProtectionPaths.h */,
+				810F86C55BD448098A800003 /* LCProtectionPolicy.h */,
+				810F86C55BD448098A800004 /* LCProtectionPolicy.m */,
 				172CA8572D9D721700CF6989 /* LCSharedUtils.m */,
+				02FC0917B8334042A3617CB3 /* LCProtectionVault.m */,
 				172CA8582D9D721700CF6989 /* Localization.h */,
 				172CA8592D9D721700CF6989 /* Localization.m */,
 				172CA85A2D9D721700CF6989 /* LCBootstrap.m */,
@@ -407,6 +431,7 @@
 				17E23DE02F443A9300C55733 /* ShareExtension */,
 				174140B82D9C0F9100F3F928 /* Frameworks */,
 				17DCE99E2C7067EC00731D42 /* Products */,
+				710ABCDF5D1F4AC1B8550002 /* LCProtectionTests */,
 				17780D3B2E1C02420077E636 /* litehook */,
 			);
 			sourceTree = "<group>";
@@ -415,6 +440,7 @@
 			isa = PBXGroup;
 			children = (
 				17DCE99D2C7067EC00731D42 /* LiveContainer.app */,
+				710ABCDF5D1F4AC1B8550001 /* LCProtectionTests.xctest */,
 				17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */,
 				1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */,
 				174140AD2D9C0F4100F3F928 /* TestJITLess.dylib */,
@@ -469,6 +495,18 @@
 /* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
+		E1292BDF2DCA3B670065E12D /* LCProtectionTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 710ABCDF5D1F4AC1B8550003 /* Build configuration list for LCProtectionTests */;
+			buildPhases = (710ABCDF5D1F4AC1B8550004 /* Sources */, 710ABCDF5D1F4AC1B8550005 /* Frameworks */, 710ABCDF5D1F4AC1B855000C /* Build protected guest fixture */);
+			buildRules = ();
+			dependencies = (710ABCDF5D1F4AC1B8550007 /* PBXTargetDependency */);
+			fileSystemSynchronizedGroups = (710ABCDF5D1F4AC1B8550002 /* LCProtectionTests */);
+			name = LCProtectionTests;
+			productName = LCProtectionTests;
+			productReference = 710ABCDF5D1F4AC1B8550001 /* LCProtectionTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		173545A72E2C7913001B3B4C /* SideStoreSupport */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 173545B02E2C7913001B3B4C /* Build configuration list for PBXNativeTarget "SideStoreSupport" */;
@@ -771,6 +809,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				E1292BDF2DCA3B670065E12D /* LCProtectionTests */,
 				17DCE99C2C7067EC00731D42 /* LiveContainer */,
 				17413FB42D9C0BAE00F3F928 /* LiveContainerSwiftUI */,
 				174140392D9C0D0000F3F928 /* TweakLoader */,
@@ -837,6 +876,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		710ABCDF5D1F4AC1B855000C /* Build protected guest fixture */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/LCProtectionTestFixtures/build-guest.sh", "$(SRCROOT)/LCProtectionTestFixtures/ProtectedGuest.m");
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ProtectedGuest.ipa");
+			name = "Build protected guest fixture";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "bash \"$SRCROOT/LCProtectionTestFixtures/build-guest.sh\"\n";
+		};
 		17D4DA692D9C495E008E7396 /* Run Script */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -858,6 +908,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		710ABCDF5D1F4AC1B8550004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		173545A42E2C7913001B3B4C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -898,6 +949,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1292C132DCA46070065E12D /* main.c in Sources */,
+				810F86C55BD448098A800001 /* LCProtectionPolicy.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -923,6 +975,8 @@
 				E1292C092DCA43510065E12D /* Localization.m in Sources */,
 				E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */,
 				E1292C082DCA434F0065E12D /* LCSharedUtils.m in Sources */,
+				02FC0917B8334042A3617CB1 /* LCProtectionVault.m in Sources */,
+				810F86C55BD448098A800002 /* LCProtectionPolicy.m in Sources */,
 				E1292C0B2DCA43560065E12D /* LCBootstrap.m in Sources */,
 				E1292C0A2DCA43540065E12D /* utils.m in Sources */,
 			);
@@ -931,6 +985,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		710ABCDF5D1F4AC1B8550007 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = 17DCE99C2C7067EC00731D42 /* LiveContainer */; targetProxy = 710ABCDF5D1F4AC1B8550006 /* PBXContainerItemProxy */; };
 		173545AD2E2C7913001B3B4C /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 173545A72E2C7913001B3B4C /* SideStoreSupport */;
@@ -974,6 +1029,42 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		710ABCDF5D1F4AC1B855000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks");
+				PRODUCT_BUNDLE_IDENTIFIER = com.kdt.livecontainer.LCProtectionTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "LCProtectionTests/LCProtectionTests-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LiveContainer.app/LiveContainer";
+			};
+			name = Debug;
+		};
+		710ABCDF5D1F4AC1B855000B /* Release */ = {
+			isa = XCBuildConfiguration;
+
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks");
+				PRODUCT_BUNDLE_IDENTIFIER = com.kdt.livecontainer.LCProtectionTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "LCProtectionTests/LCProtectionTests-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LiveContainer.app/LiveContainer";
+			};
+			name = Release;
+		};
 		173545B12E2C7913001B3B4C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1649,7 +1740,7 @@
 				INFOPLIST_KEY_NSSiriUsageDescription = "The guest app is requesting for this permission.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "The guest app is requesting for this permission.";
 				INFOPLIST_KEY_NSUserTrackingUsageDescription = "The guest app is requesting for this permission.";
-				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				"INFOPLIST_KEY_UIMainStoryboardFile[sdk=iphoneos*]" = Main;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1717,7 +1808,7 @@
 				INFOPLIST_KEY_NSSiriUsageDescription = "The guest app is requesting for this permission.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "The guest app is requesting for this permission.";
 				INFOPLIST_KEY_NSUserTrackingUsageDescription = "The guest app is requesting for this permission.";
-				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				"INFOPLIST_KEY_UIMainStoryboardFile[sdk=iphoneos*]" = Main;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1820,6 +1911,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		710ABCDF5D1F4AC1B8550003 /* Build configuration list for LCProtectionTests */ = {isa = XCConfigurationList; buildConfigurations = (710ABCDF5D1F4AC1B855000A /* Debug */, 710ABCDF5D1F4AC1B855000B /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		173545B02E2C7913001B3B4C /* Build configuration list for PBXNativeTarget "SideStoreSupport" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

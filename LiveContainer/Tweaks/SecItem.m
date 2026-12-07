@@ -10,6 +10,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import "../../litehook/src/litehook.h"
 #import "LCSharedUtils.h"
+#import "LCProtectedKeychain.h"
 
 extern void* (*msHookFunction)(void *symbol, void *hook, void **old);
 OSStatus (*orig_SecItemAdd)(CFDictionaryRef attributes, CFTypeRef *result) = SecItemAdd;
@@ -26,6 +27,7 @@ NSString* accessGroup = nil;
 NSString* containerId = nil;
 
 OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedItemAdd(attributes, result);
     NSMutableDictionary *attributesCopy = ((__bridge NSDictionary *)attributes).mutableCopy;
     attributesCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     // for keychain deletion in LCUI
@@ -40,6 +42,7 @@ OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
 }
 
 OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedItemCopyMatching(query, result);
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     OSStatus status = orig_SecItemCopyMatching((__bridge CFDictionaryRef)queryCopy, result);
@@ -52,6 +55,7 @@ OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
 }
 
 OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedItemUpdate(query, attributesToUpdate);
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     
@@ -68,6 +72,7 @@ OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUp
 }
 
 OSStatus new_SecItemDelete(CFDictionaryRef query){
+    if (LCProtectedKeychainIsActive()) return LCProtectedItemDelete(query);
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     OSStatus status = orig_SecItemDelete((__bridge CFDictionaryRef)queryCopy);
@@ -79,6 +84,7 @@ OSStatus new_SecItemDelete(CFDictionaryRef query){
 }
 
 SecKeyRef new_SecKeyCreateRandomKey(CFDictionaryRef parameters, CFErrorRef *error) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedKeyCreateRandomKey(parameters, error);
     NSMutableDictionary *paramsCopy = ((__bridge NSDictionary *)parameters).mutableCopy;
     paramsCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     SecKeyRef key = orig_SecKeyCreateRandomKey((__bridge CFDictionaryRef)paramsCopy, error);
@@ -92,6 +98,7 @@ SecKeyRef new_SecKeyCreateRandomKey(CFDictionaryRef parameters, CFErrorRef *erro
 }
 
 SecKeyRef new_SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef parameters, CFErrorRef *error) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedKeyCreateWithData(keyData, parameters, error);
     NSMutableDictionary *paramsCopy = ((__bridge NSDictionary *)parameters).mutableCopy;
     paramsCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     SecKeyRef key = orig_SecKeyCreateWithData(keyData, (__bridge CFDictionaryRef)paramsCopy, error);
@@ -105,6 +112,7 @@ SecKeyRef new_SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef parameters
 }
 
 OSStatus new_SecKeyGeneratePair(CFDictionaryRef parameters, SecKeyRef *publicKey, SecKeyRef *privateKey) {
+    if (LCProtectedKeychainIsActive()) return LCProtectedKeyGeneratePair(parameters, publicKey, privateKey);
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)parameters).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     OSStatus status = orig_SecKeyGeneratePair((__bridge CFDictionaryRef)queryCopy, publicKey, privateKey);
@@ -136,7 +144,7 @@ void SecItemGuestHooksInit(void)  {
         (__bridge id)kSecReturnData: @NO
     };
     
-    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, NULL);
+    OSStatus status = LCProtectedKeychainIsActive() ? errSecSuccess : SecItemCopyMatching((__bridge CFDictionaryRef)query, NULL);
     if(status == errSecMissingEntitlement) {
         NSLog(@"[LC] failed to access keychain access group %@", accessGroup);
         return;

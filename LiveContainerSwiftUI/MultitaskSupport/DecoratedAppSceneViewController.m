@@ -15,21 +15,26 @@
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) UIBarButtonItem *maximizeButton;
 @property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic, weak) UIViewController *launchPresenter;
+@property(nonatomic, copy) void (^pidAvailableHandler)(NSNumber *, NSError *);
 @end
 
 @implementation DecoratedAppSceneViewController
-- (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC {
+- (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC completion:(void (^)(NSNumber *, NSError *))completion {
     self = [super initWithNibName:nil bundle:nil];
-    self.view = [[UIStackView alloc] initWithFrame:self.view.frame];
-    [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
-    [rootVC addChildViewController:self];
-    
+    self.launchPresenter = rootVC;
+    self.pidAvailableHandler = completion;
     _dataUUID = dataUUID;
     _scaleRatio = 1.0;
     _isMaximized = [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
     _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self];
+    if (!_appSceneVC) return nil;
     self.title = windowName;
+    self.view = [[UIStackView alloc] initWithFrame:self.view.frame];
+    [rootVC addChildViewController:self];
+    [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
     [self setupDecoratedView];
+    [self didMoveToParentViewController:rootVC];
     
     [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view];
     
@@ -241,9 +246,7 @@
 
 - (void)closeWindow {
     _isAppTerminationRequested = true;
-    if([_appSceneVC isAppRunning]) {
-        [_appSceneVC terminate];
-    } else {
+    if(![_appSceneVC terminate]) {
         [self appSceneVCAppDidExit:self.appSceneVC];
     }
 }
@@ -335,7 +338,9 @@
         [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
             self.view.hidden = YES;
         } completion:^(BOOL b){
+            [self willMoveToParentViewController:nil];
             [self.view removeFromSuperview];
+            [self removeFromParentViewController];
         }];
         
         if(skipTerminationScreen) {
@@ -353,23 +358,31 @@
 }
 
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if(error) {
-            [vc appTerminationCleanUp];
+    void (^completion)(NSNumber *, NSError *) = self.pidAvailableHandler;
+    self.pidAvailableHandler = nil;
+    if(error) {
+        // A synchronous rejection occurs before the virtual window is attached.
+        if (self.parentViewController) {
+            [MultitaskDockManager.shared removeRunningApp:self.dataUUID];
+            [self willMoveToParentViewController:nil];
+            [self.view removeFromSuperview];
+            [self removeFromParentViewController];
+        }
+        if (completion) {
+            completion(nil, error);
+        } else {
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.copy".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
                 UIPasteboard.generalPasteboard.string = error.localizedDescription;
             }]];
-            [self presentViewController:alert animated:YES completion:nil];
-        } else {
-            self.pid = vc.pid;
-            [self updateOriginalFrame];
-            if (self.pidAvailableHandler) {
-                self.pidAvailableHandler(@(self.pid), nil);
-            }
+            [self.launchPresenter presentViewController:alert animated:YES completion:nil];
         }
-    });
+    } else {
+        self.pid = vc.pid;
+        [self updateOriginalFrame];
+        if (completion) completion(@(self.pid), nil);
+    }
 }
 
 - (void)appSceneVCWillActivateScene:(AppSceneViewController *)vc {

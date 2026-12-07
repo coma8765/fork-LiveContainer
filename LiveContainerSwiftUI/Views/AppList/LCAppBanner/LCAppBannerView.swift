@@ -20,6 +20,7 @@ final class LCAppBannerRootView: UIView {
     private let sharedBadge = LCAppBannerBadgeView(symbolName: "arrowshape.turn.up.left.fill")
     private let jitBadge = LCAppBannerBadgeView(symbolName: "bolt.fill")
     private let lockBadge = LCAppBannerBadgeView(symbolName: "lock.fill")
+    private let protectedBadge = LCAppBannerBadgeView(symbolName: "lock.shield.fill")
     private let bit32Badge = LCAppBannerBadgeView(text: "32")
     private let nameSpacer = UIView()
     private let nameStack = UIStackView()
@@ -75,6 +76,7 @@ final class LCAppBannerRootView: UIView {
         nameStack.addArrangedSubview(jitBadge)
         nameStack.addArrangedSubview(bit32Badge)
         nameStack.addArrangedSubview(lockBadge)
+        nameStack.addArrangedSubview(protectedBadge)
         nameStack.addArrangedSubview(nameSpacer)
 
         detailStack.translatesAutoresizingMaskIntoConstraints = false
@@ -151,6 +153,8 @@ final class LCAppBannerRootView: UIView {
         sharedBadge.backgroundColor = UIColor(named: "BadgeColor") ?? .systemOrange
         jitBadge.isHidden = !model.uiIsJITNeeded || model.uiIs32bit
         jitBadge.backgroundColor = UIColor(named: "JITBadgeColor") ?? .systemPurple
+        protectedBadge.isHidden = model.uiSelectedContainer?.isProtected != true
+        protectedBadge.backgroundColor = .systemIndigo
         lockBadge.isHidden = !model.uiIsLocked || model.uiIsHidden
         lockBadge.backgroundColor = UIColor(named: "BadgeColor") ?? .systemOrange
         bit32Badge.isHidden = !model.uiIs32bit
@@ -167,6 +171,7 @@ final class LCAppBannerRootView: UIView {
         )
 
         var accessibilityParts = [model.displayName, "\(model.version) - \(model.bundleIdentifier)"]
+        if !protectedBadge.isHidden { accessibilityParts.append("lc.container.protected".loc) }
         if !model.uiRemark.isEmpty {
             accessibilityParts.append(model.uiRemark)
         }

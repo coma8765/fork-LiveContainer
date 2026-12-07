@@ -31,9 +31,10 @@ struct LCMultitaskSettingView: View {
                         Text("lc.settings.multitaskMode".loc)
                     }
                 }
-                Toggle(isOn: $launchInMultitaskMode) {
+                Toggle(isOn: LCProtectionVault.requiresScopedLaunches ? .constant(true) : $launchInMultitaskMode) {
                     Text("lc.settings.autoLaunchInMultitaskMode".loc)
                 }
+                .disabled(LCProtectionVault.requiresScopedLaunches)
                 
                 if multitaskMode == .virtualWindow {
                     Toggle(isOn: $launchMultitaskMaximized) {

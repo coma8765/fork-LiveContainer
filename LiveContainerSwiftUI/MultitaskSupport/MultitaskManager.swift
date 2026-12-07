@@ -11,25 +11,32 @@ enum MultitaskMode : Int {
 }
 
 @objc class MultitaskManager : NSObject {
-    static private var usingMultitaskContainers : [String] = []
-    
-    @objc class func registerMultitaskContainer(container: String) {
-        usingMultitaskContainers.append(container)
+    private static var usingMultitaskContainers = Set<String>()
+    private static let lock = NSLock()
+
+    // Reserve before handing the request to PlugInKit. A pending request can
+    // already hold the token, even before a process identifier is available.
+    @objc class func registerMultitaskContainer(container: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return usingMultitaskContainers.insert(container).inserted
     }
-    
+
     @objc class func unregisterMultitaskContainer(container: String) {
-        usingMultitaskContainers.removeAll(where: { c in
-            return c == container
-        })
+        lock.lock()
+        defer { lock.unlock() }
+        usingMultitaskContainers.remove(container)
     }
-    
+
     @objc class func isUsing(container: String) -> Bool {
-        return usingMultitaskContainers.contains { c in
-            return c == container
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        return usingMultitaskContainers.contains(container)
     }
-    
+
     @objc class func isMultitasking() -> Bool {
-        return usingMultitaskContainers.count > 0
+        lock.lock()
+        defer { lock.unlock() }
+        return !usingMultitaskContainers.isEmpty
     }
 }

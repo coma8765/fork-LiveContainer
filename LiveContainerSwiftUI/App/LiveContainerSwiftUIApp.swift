@@ -17,6 +17,9 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         var tempHiddenApps: [LCAppModel] = []
         var tempURLSchemes: Set<String>? = DataManager.shared.model.multiLCStatus != 2 ? Set() : nil
 
+        do { try LCProtectedContainers.recover() } catch {
+            UserDefaults.standard.set(error.localizedDescription, forKey: "error")
+        }
         do {
             // load apps
             try fm.createDirectory(at: LCPath.bundlePath, withIntermediateDirectories: true)

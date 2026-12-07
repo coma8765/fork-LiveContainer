@@ -160,7 +160,7 @@ struct LCDataManagementView : View {
                 keyChainRemovalAlert.close(result: false)
             }
         } message: {
-            Text("lc.settings.cleanKeychainDesc".loc)
+            Text(LCProtectionVault.requiresScopedLaunches ? "lc.container.protectedClean".loc : "lc.settings.cleanKeychainDesc".loc)
         }
         .alert("lc.settings.cleanTmp".loc, isPresented: $tmpRemovalAlert.show) {
             Button(role: .destructive) {
@@ -252,16 +252,11 @@ struct LCDataManagementView : View {
             return
         }
         
-        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
-          let status = SecItemDelete([
-            kSecClass: $0,
-            kSecAttrSynchronizable: kSecAttrSynchronizableAny
-          ] as CFDictionary)
-          if status != errSecSuccess && status != errSecItemNotFound {
-              //Error while removing class $0
-              errorInfo = status.description
-              errorShow = true
-          }
+        do {
+            try LCProtectionVault.clearGuestKeychain()
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
         }
     }
 

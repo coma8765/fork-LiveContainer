@@ -33,6 +33,8 @@ struct LCAppSettingsView: View {
     @StateObject private var signUnsignedAlert = YesNoHelper()
     @StateObject private var addExternalNonLocalContainerWarningAlert = YesNoHelper()
     @State var choosingStorage = false
+    @State private var choosingProtectedIPA = false
+    @State private var preparingProtection = false
     
     @State private var errorShow = false
     @State private var errorInfo = ""
@@ -114,7 +116,11 @@ struct LCAppSettingsView: View {
                         NavigationLink {
                             LCContainerView(container: model.uiContainers[i], uiDefaultDataFolder: $model.uiDefaultDataFolder, delegate: self)
                         } label: {
-                            Text(model.uiContainers[i].name)
+                            if model.uiContainers[i].isProtected {
+                                Label(model.uiContainers[i].name, systemImage: "lock.fill")
+                            } else {
+                                Text(model.uiContainers[i].name)
+                            }
                         }
                     }
                 }
@@ -125,9 +131,20 @@ struct LCAppSettingsView: View {
                         Text("lc.appSettings.newDataFolder".loc)
                     }
                     Button {
+                        choosingProtectedIPA = false
                         choosingStorage = true
                     } label: {
                         Text("lc.appSettings.selectExternalStorage".loc)
+                    }
+                    if #available(iOS 16, *), !model.uiIsShared, !(appInfo is BuiltInSideStoreAppInfo), sharedModel.multiLCStatus == 0 {
+                        Button {
+                            choosingProtectedIPA = true
+                            choosingStorage = true
+                        } label: {
+                            Label("lc.container.protectedNew".loc, systemImage: "lock")
+                        }
+                        .disabled(preparingProtection || !LCProtectionVault.isAvailable)
+                        if preparingProtection { ProgressView("lc.container.protectedPreparing".loc) }
                     }
                     if(!model.uiIsShared) {
                         Button {
@@ -140,6 +157,10 @@ struct LCAppSettingsView: View {
                 
             } header: {
                 Text("lc.common.container".loc)
+            } footer: {
+                if !model.uiIsShared && !(appInfo is BuiltInSideStoreAppInfo) && sharedModel.multiLCStatus == 0 {
+                    Text(LCProtectionVault.isAvailable ? "lc.container.protectedRequirements".loc : "lc.container.protectedUnavailable".loc)
+                }
             }
             
             
@@ -479,8 +500,35 @@ struct LCAppSettingsView: View {
         .sheet(isPresented: $selectUnusedContainerSheetShow) {
             LCSelectContainerView(isPresent: $selectUnusedContainerSheetShow, delegate: self)
         }
-        .fileImporter(isPresented: $choosingStorage, allowedContentTypes: [.folder]) { result in
-            Task { await importDataStorage(result: result) }
+        .fileImporter(isPresented: $choosingStorage, allowedContentTypes: choosingProtectedIPA ? [UTType(filenameExtension: "ipa") ?? .data] : [.folder]) { result in
+            if choosingProtectedIPA {
+                if case let .success(ipa) = result { Task { await createProtectedContainer(ipa: ipa) } }
+            } else { Task { await importDataStorage(result: result) } }
+        }
+    }
+
+    @MainActor
+    private func createProtectedContainer(ipa: URL) async {
+        guard !preparingProtection,
+              let name = await renameFolderInput.open(initVal: "Protected"), !name.isEmpty else { return }
+        preparingProtection = true
+        defer { preparingProtection = false }
+        do {
+            let used = Set(model.uiContainers.map(\.keychainGroupId))
+            guard let group = (0..<SharedModel.keychainAccessGroupCount).first(where: { !used.contains($0) }) else {
+                throw "lc.container.notEnoughKeychainGroup".loc
+            }
+            let container = try await LCProtectedContainers.enroll(ipa: ipa, app: appInfo, name: name, group: group)
+            model.uiContainers.append(container)
+            model.uiSelectedContainer = container
+            if model.uiDefaultDataFolder == nil {
+                model.uiDefaultDataFolder = container.folderName
+                appInfo.dataUUID = container.folderName
+            }
+            appInfo.containers = model.uiContainers
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
         }
     }
 
@@ -609,6 +657,11 @@ struct LCAppSettingsView: View {
     }
 
     func moveToAppGroup() async {
+        guard !model.uiContainers.contains(where: { $0.isProtected }) else {
+            errorInfo = "Remove the app’s protected containers before moving it to shared storage."
+            errorShow = true
+            return
+        }
         for container in appInfo.containers {
             if let runningLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
                 errorInfo = "lc.appSettings.appOpenInOtherLc %@ %@".localizeWithFormat(runningLC, runningLC)

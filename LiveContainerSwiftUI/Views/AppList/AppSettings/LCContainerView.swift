@@ -69,6 +69,7 @@ struct LCContainerView : View {
                     Toggle(isOn: $container.isolateAppGroup) {
                         Text("lc.container.isolateAppGroup".loc)
                     }
+                    .disabled(container.isProtected)
                     .onChange(of: container.isolateAppGroup) { newValue in
                         saveContainer()
                     }
@@ -120,7 +121,7 @@ struct LCContainerView : View {
                             .foregroundStyle(.gray)
                         
                     } else {
-                        if !container.isShared || container.storageBookMark != nil {
+                        if !container.isProtected && (!container.isShared || container.storageBookMark != nil) {
                             Button {
                                 openDataFolder()
                             } label: {
@@ -274,7 +275,11 @@ struct LCContainerView : View {
         }
         do {
             let fm = FileManager.default
-            try fm.removeItem(at: container.containerURL)
+            if container.isProtected {
+                try LCProtectedContainers.remove(container)
+            } else {
+                try fm.removeItem(at: container.containerURL)
+            }
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -306,7 +311,16 @@ struct LCContainerView : View {
             return
         }
         
-        LCUtils.removeAppKeychain(dataUUID: container.folderName)
+        if container.isProtected {
+            do {
+                try LCProtectedContainers.reset(container, keychainOnly: true)
+            } catch {
+                errorInfo = error.localizedDescription
+                errorShow = true
+            }
+        } else {
+            LCUtils.removeAppKeychain(dataUUID: container.folderName)
+        }
     }
     
     func deleteData() async {
@@ -319,6 +333,10 @@ struct LCContainerView : View {
             return
         }
         do {
+            if container.isProtected {
+                try LCProtectedContainers.reset(container, keychainOnly: false)
+                return
+            }
             let fm = FileManager.default
             for file in try fm.contentsOfDirectory(at: container.containerURL, includingPropertiesForKeys: nil) {
                 if file.lastPathComponent == "LCContainerInfo.plist" {

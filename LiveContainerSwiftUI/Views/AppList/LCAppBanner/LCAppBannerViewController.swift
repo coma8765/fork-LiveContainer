@@ -152,7 +152,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
         // 2. Main Section
         var sectionChildren: [UIMenuElement] = []
-        if !model.uiIsShared, model.uiSelectedContainer != nil {
+        if !model.uiIsShared, let selected = model.uiSelectedContainer, !selected.isProtected {
             sectionChildren.append(UIAction(
                 title: "lc.appBanner.openDataFolder".loc,
                 image: UIImage(systemName: "folder")
@@ -162,7 +162,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
 
         // Multitask Toggle
-        if #available(iOS 16.0, *) {
+        if #available(iOS 16.0, *), !LCProtectionVault.requiresScopedLaunches {
             let shouldLaunchInMultitaskMode = model.shouldLaunchInMultitaskMode
             sectionChildren.append(UIAction(
                 title: shouldLaunchInMultitaskMode ? "lc.appBanner.run".loc : "lc.appBanner.multitask".loc,
@@ -273,17 +273,21 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             }
 
             let fileManager = FileManager.default
-            try fileManager.removeItem(atPath: bundlePath)
-            delegate.removeApp(app: configuration.model)
 
             if shouldRemoveAppFolders {
                 for container in containers {
                     let dataUUID = container.folderName
+                    if container.isProtected {
+                        try LCProtectedContainers.remove(container)
+                        continue
+                    }
                     try fileManager.removeItem(at: LCPath.dataPath.appendingPathComponent(dataUUID))
                     LCUtils.removeAppKeychain(dataUUID: dataUUID)
                     DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
                 }
             }
+            try fileManager.removeItem(atPath: bundlePath)
+            delegate.removeApp(app: configuration.model)
         } catch {
             showError(error.localizedDescription)
         }
